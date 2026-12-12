@@ -1,0 +1,65 @@
+# Crately roadmap
+
+Crately is a self-hosted music and music-video library for listening at home or on the go. The numbers below are the intended build order.
+
+## 1. Web player and library
+
+- [x] Dutch interface and persistent Mac development storage.
+- [x] Download a full album from search, the library or Now Playing.
+- [x] Video tab, availability icons, floating and detached windows, manual clip lookup and download quality selection.
+- [x] Remove unavailable albums from Continue Listening.
+
+## 2. Docker deployment and mobile access
+
+- [x] Crately web branding, independent version numbers and Dockge stack.
+- [x] Configurable HTTPS origin for mobile pairing QR codes.
+- [ ] Verify image download, updates, persistent storage and video downloads on Proxmox.
+- [ ] Pair Android and iOS over a Cloudflare Tunnel and verify playback over mobile data. Test Tailscale as a second option.
+- [ ] Bring the web additions to the Android and iOS forks.
+
+## 3. NAS storage
+
+- [ ] Move and verify the existing media tree on a NAS.
+- [ ] Add storage management in Settings and handle unavailable mounts.
+
+## 4. Party queue
+
+- [ ] Guests join by QR, search the online catalog, request tracks and vote on the queue.
+- [ ] Download ahead, retain played tracks and revoke guest access when the party ends.
+
+## 5. Video library improvements
+
+- [ ] Show actual video resolution and replace existing clips only after verifying a sharper download.
+
+## 6. CD collection
+
+- [ ] Import complete albums and rip CDs to lossless FLAC. Enrich them with covers, lyrics and videos.
+
+## 7. Internet radio
+
+- [ ] Search, play and save stations, with optional video feeds.
+
+## 8. TV and Chromecast
+
+- [ ] Display music videos, album artwork and karaoke on a TV.
+
+## 9. Home Assistant and Auracast
+
+- [ ] Test remote playback controls and multiroom audio with the selected hardware.
+
+## 10. DJ controls
+
+- [ ] Crossfade between two songs and transition the video with the mix.
+
+## 11. Listening statistics
+
+- [ ] Add most-played tracks and playlists, listening time and a personal year in review.
+
+## 12. Lighting
+
+- [ ] Explore beat-synced lighting through Home Assistant, ESPHome or WLED.
+
+## 13. Themes and desktop apps
+
+- [ ] Add themes and appearance preferences.
+- [ ] Explore desktop clients for macOS and Windows.

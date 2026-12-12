@@ -1,0 +1,22 @@
+# Install Crately
+
+## Dockge
+
+1. Create a stack named `crately` and paste [compose.dockge.yaml](../../compose.dockge.yaml).
+2. Deploy it. The stack pulls `ghcr.io/monomo71/crately:latest` from GitHub Container Registry. After the first successful build, make the [Crately container package](https://github.com/users/monomo71/packages/container/package/crately) public from **Package settings → Change visibility**. GitHub initially makes new packages private. Public images can be pulled anonymously by Dockge. [GitHub package visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)
+3. By default, port 8000 is bound to the Docker host's loopback interface. For a tunnel service on a different host, set `CRATELY_BIND` to an interface that service can reach. Use the same setting to enable direct LAN access.
+4. Sign in locally with the initial account (`admin` / `downtify`) and change its password before enabling remote access.
+5. For future releases, click **Update** in Dockge. Dockge pulls the new image and starts the stack with the same mounts. Set `CRATELY_TAG=0.1.0` to pin a release if needed.
+
+`./data` stores accounts, settings and databases. `./downloads` stores music and videos. Both paths are relative to the stack folder. For a NAS migration, stop the stack, copy and verify the media tree, set `CRATELY_DOWNLOAD_DIR` to the mounted share, and deploy. Keep the existing data mount and preserve relative media paths.
+
+## Remote mobile playback
+
+1. Give the app an HTTPS hostname, for example `https://crately.warp9.nu`. Point your Cloudflare Tunnel at the Crately HTTP origin. For a tunnel running on the Docker host, the default origin is `http://127.0.0.1:8000`. From another container, use a reachable address or a shared Docker network.
+2. Keep the Crately login and pairing flow in place. Extra Cloudflare Access sign-in screens can intercept requests from native clients. Verify the app can reach the origin without such an interstitial.
+3. In Crately, open **Settings → Apps → Remote access**, enter the HTTPS address and save it. Create a new pairing QR. Existing pairings keep their original address until paired again.
+4. Scan the QR using **Pair** in the compatible Downtify mobile client. Turn off Wi-Fi and confirm playback and seeking on mobile data. Test with your Mac switched off.
+
+The HTTPS address can also point to a Tailscale HTTPS endpoint. In that case the phone needs access to the relevant tailnet. Set `CRATELY_TRUSTED_PROXIES` to the immediate proxy address as seen by Crately (for example the Docker bridge gateway if it forwards a host-local tunnel). Use the actual IP or a dedicated proxy subnet. This allows forwarded HTTPS and client IP information to be trusted. Use a proxy configuration that forwards WebSockets and HTTP range requests and avoids caching authenticated media and API responses.
+
+The server-side pairing URL is tested. End-to-end playback using your tunnel and physical phones is a deployment test.

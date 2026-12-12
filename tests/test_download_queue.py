@@ -1,0 +1,581 @@
+"""Pausing and resuming the download queue, and keeping it across
+restarts (``downtify/downloads/queue.py`` and its use in ``api.py``)."""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from starlette.requests import Request
+
+from downtify.auth.core import ADMIN, CLIENT, ROLE_ADMIN, Principal, classify
+from downtify.downloads.queue import (
+    STATE_PAUSED,
+    STATE_PAUSING,
+    STATE_RUNNING,
+    PendingDownload,
+    PendingDownloads,
+    QueuePause,
+    queue_pause,
+)
+from downtify.monitor import core as monitor
+from downtify.services import downloads as download_service
+from downtify.services import playlist_sync
+from downtify.services import settings as app_settings
+from downtify.services import state as app_state
+from downtify.web.routes import downloads as downloads_routes
+from downtify.web.routes import queue as queue_routes
+
+
+class _Downloader:
+    """Blocks in ``download`` until the test lets it finish."""
+
+    def __init__(self) -> None:
+        self.started: list[str] = []
+        self.release = threading.Event()
+        self.overwrite_existing_files = True
+
+    def download(self, song, progress, subdir=None):
+        self.started.append(song['song_id'])
+        self.release.wait(5)
+
+
+@pytest.fixture
+def queue(monkeypatch, tmp_path):
+    """A clean queue, a fake downloader and a saved-queue store."""
+
+    downloader = _Downloader()
+    connections = MagicMock()
+    connections.broadcast = AsyncMock()
+    connections.broadcast_job = AsyncMock()
+    store = PendingDownloads(tmp_path / 'library.db')
+    monkeypatch.setattr(app_state.state, 'downloader', downloader)
+    monkeypatch.setattr(app_state.state, 'connections', connections)
+    monkeypatch.setattr(app_state.state, 'download_semaphore', None)
+    monkeypatch.setattr(app_state.state, 'loop', None)
+    monkeypatch.setattr(app_state.state, 'pending_downloads', store)
+    monkeypatch.setattr(
+        app_state.state, 'settings', dict(app_settings.DEFAULT_SETTINGS)
+    )
+    app_state.state.download_jobs.clear()
+    queue_pause.resume()
+    yield downloader, connections, store
+    downloader.release.set()
+    queue_pause.resume()
+    app_state.state.download_jobs.clear()
+
+
+def _song(song_id: str) -> dict[str, Any]:
+    return {'song_id': song_id, 'name': song_id, 'artists': ['Artist']}
+
+
+async def _until(check, timeout: float = 5.0) -> None:
+    async def _poll() -> None:
+        while not check():
+            await asyncio.sleep(0.01)
+
+    await asyncio.wait_for(_poll(), timeout)
+
+
+def _admin_request() -> Request:
+    principal = Principal('session', 'admin', '', 1, 'admin', ROLE_ADMIN)
+    return Request({
+        'type': 'http',
+        'headers': [],
+        'state': {'principal': principal},
+    })
+
+
+def _states(connections: MagicMock) -> list[str]:
+    return [
+        call.args[0]['state']
+        for call in connections.broadcast.call_args_list
+        if call.args and call.args[0].get('type') == 'queue_state'
+    ]
+
+
+# ── the switch ──────────────────────────────────────────────────────────
+
+
+def test_wait_returns_at_once_while_running():
+    pause = QueuePause()
+
+    asyncio.run(asyncio.wait_for(pause.wait(), 1))
+
+    assert pause.state == STATE_RUNNING
+
+
+def test_wait_holds_until_resumed():
+    pause = QueuePause()
+    pause.pause()
+
+    async def scenario() -> bool:
+        waiter = asyncio.create_task(pause.wait())
+        await asyncio.sleep(0.05)
+        held = not waiter.done()
+        pause.resume()
+        await asyncio.wait_for(waiter, 1)
+        return held
+
+    assert asyncio.run(scenario()) is True
+
+
+def test_state_drains_from_pausing_to_paused():
+    pause = QueuePause()
+    drained = AsyncMock()
+    pause.on_drained = drained
+
+    async def scenario() -> list[str]:
+        seen = []
+        async with pause.running():
+            pause.pause()
+            seen.append(pause.state)
+        seen.append(pause.state)
+        return seen
+
+    assert asyncio.run(scenario()) == [STATE_PAUSING, STATE_PAUSED]
+    drained.assert_awaited_once()
+    assert pause.status() == {
+        'paused': True,
+        'state': STATE_PAUSED,
+        'active': 0,
+    }
+
+
+def test_running_queue_never_announces_a_drain():
+    pause = QueuePause()
+    drained = AsyncMock()
+    pause.on_drained = drained
+
+    async def scenario() -> None:
+        async with pause.running():
+            pass
+
+    asyncio.run(scenario())
+
+    drained.assert_not_awaited()
+
+
+# ── the saved queue ─────────────────────────────────────────────────────
+
+
+def test_saved_rows_keep_queue_order_and_merge_waiters(tmp_path: Path):
+    store = PendingDownloads(tmp_path / 'library.db')
+
+    store.add([
+        PendingDownload('a', _song('a'), {'playlist_name': 'Mix'}, [1]),
+        PendingDownload('b', _song('b'), {}, [2]),
+    ])
+    # Asked for again by someone else: same place, same options.
+    store.add([PendingDownload('a', _song('a'), {'playlist_name': 'X'}, [3])])
+
+    rows = store.rows()
+    assert [row.song_id for row in rows] == ['a', 'b']
+    assert rows[0].options == {'playlist_name': 'Mix'}
+    assert rows[0].user_ids == [1, 3]
+    assert rows[0].song == _song('a')
+
+
+def test_forgotten_and_cleared_rows_are_gone(tmp_path: Path):
+    store = PendingDownloads(tmp_path / 'library.db')
+    store.add([PendingDownload(sid, _song(sid)) for sid in 'abc'])
+
+    store.forget(['b'])
+    assert [row.song_id for row in store.rows()] == ['a', 'c']
+
+    store.clear()
+    assert store.rows() == []
+
+
+def test_pause_switch_is_saved(tmp_path: Path):
+    db = tmp_path / 'library.db'
+    assert PendingDownloads(db).paused() is False
+
+    PendingDownloads(db).set_paused(True)
+    assert PendingDownloads(db).paused() is True
+
+    PendingDownloads(db).set_paused(False)
+    assert PendingDownloads(db).paused() is False
+
+
+# ── downloads under a paused queue ──────────────────────────────────────
+
+
+def test_paused_queue_starts_nothing_until_resumed(queue):
+    downloader, connections, store = queue
+
+    async def scenario() -> None:
+        await queue_routes.pause_queue()
+        song_id = download_service.register_job(
+            _song('s1'), status='downloading'
+        )
+        task = asyncio.create_task(
+            download_service.run_download(_song('s1'), song_id)
+        )
+        await _until(lambda: bool(store.rows()))
+        await asyncio.sleep(0.05)
+
+        assert downloader.started == []
+        # A single download registers as downloading; paused, it waits.
+        assert app_state.state.download_jobs[song_id]['status'] == 'queued'
+
+        downloader.release.set()
+        await queue_routes.resume_queue()
+        await asyncio.wait_for(task, 5)
+
+    asyncio.run(scenario())
+
+    assert downloader.started == ['s1']
+    assert app_state.state.download_jobs['s1']['status'] == 'done'
+    assert store.rows() == []
+    assert _states(connections) == [STATE_PAUSED, STATE_RUNNING]
+
+
+def test_running_download_finishes_then_queue_reads_paused(queue):
+    downloader, connections, _store = queue
+
+    async def scenario() -> list[str]:
+        song_id = download_service.register_job(_song('s1'), status='queued')
+        task = asyncio.create_task(
+            download_service.run_download(_song('s1'), song_id)
+        )
+        await _until(lambda: downloader.started == ['s1'])
+
+        pausing = await queue_routes.pause_queue()
+        downloader.release.set()
+        await asyncio.wait_for(task, 5)
+        return [pausing['state'], queue_pause.status()['state']]
+
+    assert asyncio.run(scenario()) == [STATE_PAUSING, STATE_PAUSED]
+    assert app_state.state.download_jobs['s1']['status'] == 'done'
+    # Pausing, then the frame the last finished download sends.
+    assert _states(connections) == [STATE_PAUSING, STATE_PAUSED]
+
+
+def test_job_removed_while_paused_never_starts(queue):
+    downloader, _connections, store = queue
+
+    async def scenario():
+        await queue_routes.pause_queue()
+        song_id = download_service.register_job(_song('s1'), status='queued')
+        task = asyncio.create_task(
+            download_service.run_download(_song('s1'), song_id)
+        )
+        await _until(lambda: bool(store.rows()))
+
+        queue_routes.remove_queue_item(_admin_request(), song_id='s1')
+        assert store.rows() == []
+
+        await queue_routes.resume_queue()
+        return await asyncio.wait_for(task, 5)
+
+    assert asyncio.run(scenario()) is None
+    assert downloader.started == []
+
+
+def test_shutdown_keeps_the_saved_job(queue):
+    _downloader, _connections, store = queue
+
+    async def scenario() -> None:
+        await queue_routes.pause_queue()
+        song_id = download_service.register_job(_song('s1'), status='queued')
+        task = asyncio.create_task(
+            download_service.run_download(_song('s1'), song_id)
+        )
+        await _until(lambda: bool(store.rows()))
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())
+
+    assert [row.song_id for row in store.rows()] == ['s1']
+    assert store.paused() is True
+
+
+def test_clearing_the_queue_forgets_saved_jobs(queue):
+    _downloader, _connections, store = queue
+    store.add([PendingDownload(sid, _song(sid)) for sid in ('a', 'b')])
+    for sid in ('a', 'b'):
+        download_service.register_job(_song(sid), status='queued')
+
+    queue_routes.clear_queue(_admin_request())
+
+    assert store.rows() == []
+
+
+# ── after a restart ─────────────────────────────────────────────────────
+
+
+def test_restart_restores_the_paused_queue(queue, monkeypatch):
+    downloader, _connections, store = queue
+    queue_pause.resume()
+    store.set_paused(True)
+    store.add([
+        PendingDownload(
+            's1',
+            _song('s1'),
+            {'subdir': 'Mix', 'track_order': 4, 'playlist_name': 'Mix'},
+            [7],
+        )
+    ])
+    seen: dict[str, Any] = {}
+    real_run = download_service.run_download
+
+    async def spy(song, song_id, **kwargs):
+        seen.update(kwargs)
+        return await real_run(song, song_id, **kwargs)
+
+    monkeypatch.setattr(download_service, 'run_download', spy)
+    monkeypatch.setattr(
+        playlist_sync, 'schedule_playlist_refresh_after_download', AsyncMock()
+    )
+
+    async def scenario() -> int:
+        restored = await download_service.restore_download_queue()
+        await asyncio.sleep(0.05)
+        assert queue_pause.state == STATE_PAUSED
+        assert downloader.started == []
+        assert app_state.state.download_jobs['s1']['status'] == 'queued'
+        assert app_state.state.download_jobs['s1']['user_ids'] == {7}
+
+        downloader.release.set()
+        await queue_routes.resume_queue()
+        await _until(lambda: not store.rows())
+        return restored
+
+    assert asyncio.run(scenario()) == 1
+    assert downloader.started == ['s1']
+    assert seen['subdir'] == 'Mix'
+    assert seen['track_order'] == 4
+    assert seen['playlist_name'] == 'Mix'
+    assert seen['user_id'] == 7
+    # A playlist's rows refresh it once at the end, as a batch does.
+    assert seen['refresh_playlists'] is False
+
+
+def test_library_only_mode_keeps_saved_jobs_for_later(queue, monkeypatch):
+    downloader, _connections, store = queue
+    store.add([PendingDownload('s1', _song('s1'))])
+    monkeypatch.setitem(app_state.state.settings, 'library_only', True)
+
+    assert asyncio.run(download_service.restore_download_queue()) == 0
+    assert [row.song_id for row in store.rows()] == ['s1']
+    assert app_state.state.download_jobs == {}
+    assert downloader.started == []
+
+
+# ── failed jobs across restarts (issue #678) ────────────────────────────
+
+
+class _FailingDownloader(_Downloader):
+    def download(self, song, progress, subdir=None):
+        self.started.append(song['song_id'])
+        raise RuntimeError('no audio here')
+
+
+def test_failed_rows_round_trip_and_merge_waiters(tmp_path: Path):
+    store = PendingDownloads(tmp_path / 'library.db')
+    store.save_failed(
+        PendingDownload('a', _song('a'), {'subdir': 'x'}, [1]), 'boom'
+    )
+    store.save_failed(PendingDownload('b', _song('b')), 'nope')
+    store.save_failed(PendingDownload('a', _song('a'), {}, [2]), 'again')
+
+    rows = store.failed_rows()
+
+    # A job failing again moves to the end, with both waiters.
+    assert [row.song_id for row in rows] == ['b', 'a']
+    assert rows[1].message == 'again'
+    assert rows[1].user_ids == [1, 2]
+    assert rows[1].song == _song('a')
+    # Failures are kept apart from the jobs still to run.
+    assert store.rows() == []
+
+    store.forget_failed(['b'])
+    assert [row.song_id for row in store.failed_rows()] == ['a']
+    store.clear_failed()
+    assert store.failed_rows() == []
+
+
+def test_failed_rows_are_capped(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr('downtify.downloads.queue.FAILED_LIMIT', 2)
+    store = PendingDownloads(tmp_path / 'library.db')
+    for sid in ('a', 'b', 'c'):
+        store.save_failed(PendingDownload(sid, _song(sid)), 'x')
+    assert [row.song_id for row in store.failed_rows()] == ['b', 'c']
+
+
+def test_a_failed_download_is_saved_with_why(queue, monkeypatch):
+    _downloader, _connections, store = queue
+    monkeypatch.setattr(app_state.state, 'downloader', _FailingDownloader())
+    song_id = download_service.register_job(
+        _song('s1'), status='queued', user_id=4
+    )
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(
+            download_service.run_download(
+                _song('s1'), song_id, user_id=4, playlist_name='Mix'
+            )
+        )
+
+    assert store.rows() == []
+    [failed] = store.failed_rows()
+    assert failed.song_id == 's1'
+    assert failed.user_ids == [4]
+    assert failed.options['playlist_name'] == 'Mix'
+    assert 'no audio here' in failed.message
+
+
+def test_restart_brings_failed_jobs_back_without_running_them(queue):
+    downloader, _connections, store = queue
+    store.save_failed(
+        PendingDownload('f1', _song('f1'), {}, [3, 5]), 'Error: x'
+    )
+
+    assert asyncio.run(download_service.restore_download_queue()) == 0
+    job = app_state.state.download_jobs['f1']
+    assert job['status'] == 'error'
+    assert job['message'] == 'Error: x'
+    assert job['user_ids'] == {3, 5}
+    assert downloader.started == []
+    # The internal mark never reaches the queue's readers.
+    [row] = queue_routes.get_queue(_admin_request())
+    assert 'saved_failed' not in row
+
+
+def test_retrying_a_restored_failure_forgets_it(queue):
+    downloader, _connections, store = queue
+    store.save_failed(PendingDownload('f1', _song('f1')), 'Error: x')
+    asyncio.run(download_service.restore_download_queue())
+    downloader.release.set()
+
+    song_id = download_service.register_job(_song('f1'), status='queued')
+    asyncio.run(download_service.run_download(_song('f1'), song_id))
+
+    assert downloader.started == ['f1']
+    assert store.failed_rows() == []
+
+
+def test_clearing_or_removing_forgets_saved_failures(queue):
+    _downloader, _connections, store = queue
+    for sid in ('a', 'b'):
+        store.save_failed(PendingDownload(sid, _song(sid)), 'x')
+    asyncio.run(download_service.restore_download_queue())
+
+    queue_routes.remove_queue_item(_admin_request(), song_id='a')
+    assert [row.song_id for row in store.failed_rows()] == ['b']
+    queue_routes.clear_queue(_admin_request())
+    assert store.failed_rows() == []
+
+
+def test_library_only_mode_still_shows_saved_failures(queue, monkeypatch):
+    _downloader, _connections, store = queue
+    store.save_failed(PendingDownload('f1', _song('f1')), 'x')
+    monkeypatch.setitem(app_state.state.settings, 'library_only', True)
+
+    asyncio.run(download_service.restore_download_queue())
+
+    assert app_state.state.download_jobs['f1']['status'] == 'error'
+
+
+def test_a_single_download_waits_as_queued_until_it_has_a_slot(
+    queue, monkeypatch
+):
+    """``POST /api/download/url`` (a retry) waits in Waiting, not In
+    progress, while every slot is taken (issue #678)."""
+
+    downloader, _connections, _store = queue
+
+    async def scenario() -> None:
+        monkeypatch.setattr(
+            app_state.state, 'download_semaphore', asyncio.Semaphore(1)
+        )
+        first = download_service.register_job(_song('busy'), status='queued')
+        busy = asyncio.create_task(
+            download_service.run_download(_song('busy'), first)
+        )
+        await _until(lambda: downloader.started == ['busy'])
+        request = _admin_request()
+        retry = asyncio.create_task(
+            downloads_routes.download_endpoint(
+                request, url='x', client_hints=None
+            )
+        )
+        await _until(lambda: 'next' in app_state.state.download_jobs)
+        assert app_state.state.download_jobs['next']['status'] == 'queued'
+        downloader.release.set()
+        await busy
+        await retry
+        assert app_state.state.download_jobs['next']['status'] == 'done'
+
+    monkeypatch.setattr(
+        download_service,
+        'song_from_download_request',
+        lambda url, hints: _song('next'),
+    )
+    asyncio.run(scenario())
+
+
+# ── Playlist Monitor ────────────────────────────────────────────────────
+
+
+def test_monitor_sweep_waits_while_paused(monkeypatch, tmp_path):
+    db = monitor.PlaylistMonitorDB(tmp_path / 'monitor.db')
+    watch = db.add_playlist('pl1', 'My Playlist', 'url', 60)
+    tracks = [{'song_id': 'a', 'name': 'A', 'artists': ['Artist']}]
+    monkeypatch.setattr(
+        monitor.spotify, 'playlist_tracks_from_id', lambda _sid: tracks
+    )
+    monkeypatch.setattr(monitor.spotify, 'track_from_id', lambda _tid: {})
+    calls: list[str] = []
+
+    class _Downloader:
+        organize_by_artist = False
+        organize_by_album = False
+        download_dir = tmp_path
+
+        @staticmethod
+        def download(song, progress_cb=None, subdir=None):
+            calls.append(song['song_id'])
+            return f'{song["song_id"]}.mp3'
+
+    async def _broadcast(_msg):
+        return None
+
+    async def scenario() -> int:
+        queue_pause.pause()
+        sweep = asyncio.create_task(
+            monitor.check_playlist(
+                watch,
+                db,
+                _Downloader(),
+                _broadcast,
+                asyncio.get_running_loop(),
+                settings={'generate_m3u': False},
+            )
+        )
+        await asyncio.sleep(0.1)
+        assert calls == []
+        queue_pause.resume()
+        return await asyncio.wait_for(sweep, 5)
+
+    try:
+        assert asyncio.run(scenario()) == 1
+    finally:
+        queue_pause.resume()
+    assert calls == ['a']
+
+
+# ── access ──────────────────────────────────────────────────────────────
+
+
+def test_anyone_reads_the_state_only_admins_switch_it():
+    assert classify('GET', '/api/queue/state') == CLIENT
+    assert classify('POST', '/api/queue/pause') == ADMIN
+    assert classify('POST', '/api/queue/resume') == ADMIN

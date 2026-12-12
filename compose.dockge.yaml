@@ -1,0 +1,14 @@
+services:
+  crately:
+    image: ghcr.io/monomo71/crately:${CRATELY_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "${CRATELY_BIND:-127.0.0.1}:${CRATELY_PORT:-8000}:8000"
+    volumes:
+      - "${CRATELY_DATA_DIR:-./data}:/data"
+      - "${CRATELY_DOWNLOAD_DIR:-./downloads}:/downloads"
+    environment:
+      TZ: "${TZ:-Europe/Amsterdam}"
+      DOWNTIFY_TRUSTED_PROXIES: "${CRATELY_TRUSTED_PROXIES:-}"
+      DOWNTIFY_DISCOVERY: "false"
+      DOWNTIFY_TRASH: "true"
