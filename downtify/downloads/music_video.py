@@ -548,11 +548,13 @@ def fetch_for_track(
     if already is not None:
         store.set(stored, stored_of(already))
         return stored_of(already)
-    row = find_video(song)
-    if row is None:
-        logger.info('No music video found for {}', stored)
-        return None
-    video_id = str(row['videoId'])
+    video_id = str(song.get('_music_video_id') or '')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id):
+        row = find_video(song)
+        if row is None:
+            logger.info('No music video found for {}', stored)
+            return None
+        video_id = str(row['videoId'])
     base, _cookies = downloader._ydl_options(
         str(full.parent / f'{name}.%(ext)s'), lambda _status: None
     )

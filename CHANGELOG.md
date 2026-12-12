@@ -1,5 +1,9 @@
 # Crately changelog
 
+## 0.3.0-rc.2
+
+- Use the exact YouTube video when downloading a direct video link. Keep queued video downloads independent of other library bookkeeping.
+
 ## 0.3.0-rc.1
 
 - Select a saved SMB share as the destination for new music and video downloads. Crately verifies each upload before removing temporary audio files.

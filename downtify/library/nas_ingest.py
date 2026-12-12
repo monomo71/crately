@@ -27,6 +27,7 @@ def publish_download(
     password: str,
     staging: Path,
     filename: str,
+    video_id: str = '',
 ) -> str:
     """Verify all files before registering the download. Cleanup is the caller's."""
 
@@ -38,6 +39,8 @@ def publish_download(
 
     catalog.bind_destination(candidate)
     metadata = library_entry_for_file(NAS_PREFIX + relative.as_posix(), source)
+    if video_id:
+        metadata['_nas_video_id'] = video_id
     metadata['_nas_lyrics'] = read_track_lyrics(source)
     cover, mime = extract_cover_art(source)
     if cover:
@@ -106,7 +109,12 @@ class NasDownloadDestination:
             marker.replace(completed)
 
         stored = publish_download(
-            self.catalog, candidate, password, staging, filename
+            self.catalog,
+            candidate,
+            password,
+            staging,
+            filename,
+            str(song.get('_music_video_id') or ''),
         )
         self.on_publish()
         shutil.rmtree(work)
@@ -127,6 +135,7 @@ def publish_video(catalog, config_path, stored, song, downloader, settings):
         **entry,
         'name': entry['title'],
         'album_name': entry['album'],
+        '_music_video_id': entry.get('_nas_video_id', ''),
         **(song or {}),
     }
     with TemporaryDirectory(prefix='crately-nas-video-') as tmp:

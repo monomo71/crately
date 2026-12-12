@@ -426,7 +426,10 @@ def _song_for_download(url: str) -> dict[str, Any]:
     if youtube_parsed is not None:
         kind, yid = youtube_parsed
         if kind == 'track':
-            return providers.song_from_video_id(yid)
+            return {
+                **providers.song_from_video_id(yid),
+                '_music_video_id': yid,
+            }
         raise HTTPException(
             status_code=400,
             detail='Only single YouTube video URLs are supported here',
@@ -842,6 +845,8 @@ async def _finish_with_existing(
     await asyncio.to_thread(
         record_download_outcome, song, OUTCOME_SKIPPED, existing
     )
+    if song.get('_music_video_id'):
+        schedule_music_video(song, existing)
     job.update(
         status='done',
         filename=existing,
@@ -1097,7 +1102,7 @@ async def _record_finished_download(
         affected = await asyncio.to_thread(_record)
     except Exception:
         logger.exception('Could not register {} in the library', filename)
-        return
+        affected = set()
     schedule_music_video(song, filename)
     if refresh_playlists and affected:
         await playlist_sync.schedule_playlist_refresh_after_download(affected)

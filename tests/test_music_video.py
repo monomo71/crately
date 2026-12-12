@@ -26,12 +26,14 @@ from downtify.downloads.music_video import (
     pick_video,
     render_name,
 )
+from downtify.library import nas_ingest
 from downtify.library.catalog import (
     AUDIO_EXTENSIONS,
     VIDEO_EXTENSIONS,
     LibraryContext,
 )
 from downtify.library.delete import delete_library_file
+from downtify.library.nas_catalog import NasCatalog
 from downtify.services import downloads as download_service
 from downtify.services import settings as app_settings
 from downtify.services import state as app_state
@@ -531,3 +533,28 @@ def test_store_keeps_the_crop(tmp_path):
     assert not store.crop('a.mp3')
     store.set_crop('a.mp3', 'full')
     assert store.crop('a.mp3') == 'full'
+
+
+def test_nas_video_uses_the_linked_clip_without_search(tmp_path, monkeypatch):
+    catalog = NasCatalog(tmp_path / 'nas.db')
+    catalog.bind_destination({'kind': 'smb', 'server': 'nas', 'share': 'Music'})
+    stored = catalog.publish('Album/Song.mp3', {
+        'title': 'Night Drive',
+        'album': 'Harbor Nights',
+        '_nas_video_id': 'uW1UIDYmYyI',
+    })
+    _FakeYDL.urls.clear()
+    monkeypatch.setattr(music_video.yt_dlp, 'YoutubeDL', _FakeYDL)
+    lookup = MagicMock(side_effect=AssertionError('A pinned link needs no search'))
+    monkeypatch.setattr(music_video, 'find_video', lookup)
+    upload = MagicMock(side_effect=lambda _, __, source, relative: source.read_bytes())
+    monkeypatch.setattr(nas_ingest, 'publish_smb', upload)
+
+    video = nas_ingest.publish_video(
+        catalog, tmp_path / 'settings.json', stored, None, _downloader(), {}
+    )
+    assert video == 'Album/Song-video.mp4'
+    assert catalog.video(stored) == video
+    assert _FakeYDL.urls == ['https://www.youtube.com/watch?v=uW1UIDYmYyI']
+    lookup.assert_not_called()
+    upload.assert_called_once()
