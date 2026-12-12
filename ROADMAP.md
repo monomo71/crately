@@ -22,7 +22,7 @@ Crately is a self-hosted music and music-video library for listening at home or 
 
 - [x] Test and save a proposed media location in Settings, using SMB or a folder already visible to Crately.
 - [x] Verify the saved SMB connection to a real NAS from Docker.
-- [ ] Activate NAS-only permanent media storage for new downloads and serve it through the web and mobile players.
+- [ ] Activate NAS-only permanent media storage for new downloads and serve it through the web and mobile players. Local integration passes automated checks. Full SMB and Dockge verification is pending.
 - [ ] Move an existing media library to the new location and verify playback, including Android over 5G.
 - [ ] Watch an upload folder, organize completed transfers, enrich tags and artwork, and report files needing review.
 

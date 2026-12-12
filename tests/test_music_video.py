@@ -327,7 +327,7 @@ def test_the_player_finds_a_songs_video(library):
     # Not a real video: no bars measured, and the answer is kept.
     assert found['crop'] is None
     assert store.crop('a.mp3') == 'full'
-    response = downloads_routes.stream_music_video(file='a.mp3')
+    response = downloads_routes.stream_music_video(_request(), file='a.mp3')
     assert str(response.path).endswith('a-video.mp4')
     # Only a library song's own video, never any path.
     with pytest.raises(HTTPException):

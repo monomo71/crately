@@ -62,6 +62,7 @@ from downtify.library.external_sync import (
     ExternalSyncJob,
 )
 from downtify.library.metadata_cache import LibraryMetadataCache
+from downtify.library.nas_catalog import NasCatalog
 from downtify.library.paths import slskd_dir_from_downloader
 from downtify.library.sync import LibrarySync
 from downtify.library.track_index import (
@@ -300,6 +301,7 @@ class AppState:
     # (downtify/downloads/download_sources.py).
     download_sources: Any = None
     external_sync: Optional[ExternalSyncJob] = None
+    nas_catalog: NasCatalog | None = None
     likes: Optional[LikedTracks] = None
     track_owners: Optional[TrackOwners] = None
     music_videos: Optional[music_video.MusicVideos] = None
@@ -517,6 +519,7 @@ def library_context() -> LibraryContext:
         playlist_catalog=state.playlist_catalog,
         hidden_files=hidden_files,
         hidden_resolved=hidden_resolved,
+        nas_catalog=state.nas_catalog,
     )
 
 

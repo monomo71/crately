@@ -6,6 +6,7 @@ import json
 import os
 import re
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -169,6 +170,34 @@ def probe(candidate, password):
             join=os.path.join,
         )
 
+    try:
+        with smb_connection(candidate, password) as (folder, cache):
+            return _probe_files(
+                folder,
+                scan=lambda path: smbclient.scandir(
+                    path, connection_cache=cache
+                ),
+                open_file=lambda path, mode: smbclient.open_file(
+                    path,
+                    mode,
+                    connection_cache=cache,
+                ),
+                rename=lambda source, dest: smbclient.rename(
+                    source,
+                    dest,
+                    connection_cache=cache,
+                ),
+                remove=lambda path: smbclient.remove(
+                    path, connection_cache=cache
+                ),
+                join=lambda path, name: path + '\\' + name,
+            )
+    except Exception:
+        return {'ok': False, 'code': 'connect'}
+
+
+@contextmanager
+def smb_connection(candidate, password):
     server = candidate['server']
     cache = {}
     folder = '\\\\' + '\\'.join([
@@ -185,24 +214,7 @@ def probe(candidate, password):
             connection_cache=cache,
             auth_protocol='ntlm',
         )
-        return _probe_files(
-            folder,
-            scan=lambda path: smbclient.scandir(path, connection_cache=cache),
-            open_file=lambda path, mode: smbclient.open_file(
-                path,
-                mode,
-                connection_cache=cache,
-            ),
-            rename=lambda source, dest: smbclient.rename(
-                source,
-                dest,
-                connection_cache=cache,
-            ),
-            remove=lambda path: smbclient.remove(path, connection_cache=cache),
-            join=lambda path, name: path + '\\' + name,
-        )
-    except Exception:
-        return {'ok': False, 'code': 'connect'}
+        yield folder, cache
     finally:
         try:
             smbclient.reset_connection_cache(

@@ -44,11 +44,13 @@ from downtify.integrations.navidrome import (
 )
 from downtify.library import library_only
 from downtify.library.catalog import (
+    entry_content_key,
     merge_library_listing_file,
     resolve_library_file,
     resolve_library_video,
 )
 from downtify.library.metadata import library_entry_for_file
+from downtify.library.nas_ingest import publish_video
 from downtify.library.paths import (
     library_stored_path,
     locate_library_file,
@@ -57,6 +59,7 @@ from downtify.library.paths import (
 from downtify.library.paths_cache import (
     invalidate_library_paths_cache,
 )
+from downtify.library.storage_probe import CONFIG_NAME
 from downtify.library.track_index import (
     resolve_existing_download,
 )
@@ -519,14 +522,20 @@ def _note_download_owner(stored_path: str, user_id: int) -> None:
     if not user_id or state.track_owners is None or state.downloader is None:
         return
     try:
-        full = locate_library_file(
-            stored_path,
-            Path(state.downloader.download_dir),
-            slskd_dir_from_downloader(state.downloader),
+        entry = (
+            state.nas_catalog.entry(stored_path) if state.nas_catalog else None
         )
-        if full is None:
-            return
-        key = content_key_for(full)
+        if entry:
+            key = entry_content_key(entry)
+        else:
+            full = locate_library_file(
+                stored_path,
+                Path(state.downloader.download_dir),
+                slskd_dir_from_downloader(state.downloader),
+            )
+            if full is None:
+                return
+            key = content_key_for(full)
         if not key:
             return
         name = str(stored_path or '').strip().replace('\\', '/')
@@ -1105,6 +1114,22 @@ def _fetch_music_video(
     if downloader is None or store is None:
         return None
     try:
+        if (
+            state.nas_catalog
+            and state.settings_path
+            and state.nas_catalog.entry(stored)
+        ):
+            video = publish_video(
+                state.nas_catalog,
+                state.settings_path.with_name(CONFIG_NAME),
+                stored,
+                song,
+                downloader,
+                state.settings,
+            )
+            if video:
+                library_events.announce_library_changed()
+            return video
         ctx = app_state.library_context()
         full = (
             resolve_library_file(stored, ctx)

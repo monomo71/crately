@@ -522,13 +522,14 @@ def playlists_for_request(request: Optional[Request]) -> list[dict[str, Any]]:
     found = list_library_playlists(
         ctx.download_dir, ctx.slskd_dir, ctx.extra_dirs, stale_ok=True
     )
-    if state.settings.get('generate_m3u', True) is False:
-        found = _with_catalog_playlists(found, ctx)
+    from_catalog = state.settings.get('generate_m3u', True) is False
+    if from_catalog or (ctx.nas_catalog and ctx.nas_catalog.destination()):
+        found = _with_catalog_playlists(found, ctx, nas_only=not from_catalog)
     return _filter_playlists_for(found, request)
 
 
 def _with_catalog_playlists(
-    found: list[dict[str, Any]], ctx: LibraryContext
+    found: list[dict[str, Any]], ctx: LibraryContext, *, nas_only: bool = False
 ) -> list[dict[str, Any]]:
     """The listing with downloaded playlists read from the playlist
     catalog, for *Write M3U playlists* off (issue #412).
@@ -564,10 +565,14 @@ def _with_catalog_playlists(
     }
     out = list(found)
     for name, tracks in saved.items():
+        if nas_only and not any(file.startswith('nas/') for _, file in tracks):
+            continue
         files = [
             file
             for _order, file in sorted(tracks)
-            if known is None or file in known
+            if known is None
+            or file in known
+            or (ctx.nas_catalog and ctx.nas_catalog.entry(file))
         ]
         if not files:
             continue

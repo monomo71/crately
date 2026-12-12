@@ -33,6 +33,7 @@ from downtify.library.track_index import TrackIndex
 from downtify.playlists.catalog import PlaylistCatalog
 
 if TYPE_CHECKING:
+    from downtify.library.nas_catalog import NasCatalog
     from downtify.library.visibility import HiddenRules
 
 AUDIO_EXTENSIONS = frozenset({
@@ -57,6 +58,7 @@ class LibraryContext:
     primary_extra_id: str = ''
     hidden_files: frozenset[str] = frozenset()
     hidden_resolved: frozenset[str] = frozenset()
+    nas_catalog: NasCatalog | None = None
 
 
 def library_context_from_state(
@@ -67,6 +69,7 @@ def library_context_from_state(
     playlist_catalog: Optional[PlaylistCatalog] = None,
     hidden_files: frozenset[str] = frozenset(),
     hidden_resolved: frozenset[str] = frozenset(),
+    nas_catalog: NasCatalog | None = None,
 ) -> LibraryContext:
     slskd_raw = settings.get('slskd')
     slskd_dir: Optional[Path] = None
@@ -98,6 +101,7 @@ def library_context_from_state(
         track_index=track_index,
         metadata_cache=metadata_cache,
         playlist_catalog=playlist_catalog,
+        nas_catalog=nas_catalog,
     )
 
 
@@ -335,7 +339,15 @@ def list_library_path_pairs(ctx: LibraryContext) -> list[tuple[str, str]]:
 def list_library_paths(ctx: LibraryContext) -> list[str]:
     """All playable library entries (downloads, slskd, extra folders)."""
 
-    return [stored for stored, _resolved in list_library_path_pairs(ctx)]
+    local = [stored for stored, _resolved in list_library_path_pairs(ctx)]
+    if ctx.nas_catalog is None:
+        return local
+    return list(
+        dict.fromkeys([
+            *local,
+            *(row['file'] for row in ctx.nas_catalog.entries()),
+        ])
+    )
 
 
 def _attach_playlists_to_entries(
@@ -610,6 +622,13 @@ def list_library_entries(
             _attach_playlists_to_entries(entries, pairs, ctx.playlist_catalog)
         if entries:
             _attach_m3u_playlists_to_entries(entries, ctx)
+        if ctx.nas_catalog is not None:
+            local_keys = {row['file'] for row in entries}
+            entries.extend(
+                row
+                for row in ctx.nas_catalog.entries()
+                if row['file'] not in local_keys
+            )
         if not fold_extra:
             return entries
         entries = (
@@ -666,8 +685,28 @@ def list_entries_for_stored_paths(
             str(row.get('file') or ''): row
             for row in cache.get_entries_batch(pairs)
         }
-        return [by_file[name] for name, _full in pairs if name in by_file]
-    return [library_entry_for_file(stored, full) for stored, full in pairs]
+    else:
+        by_file = {
+            name: library_entry_for_file(name, full) for name, full in pairs
+        }
+    if ctx.nas_catalog is not None:
+        for name in stored_paths:
+            if name in by_file or name in ctx.hidden_files:
+                continue
+            entry = ctx.nas_catalog.entry(name)
+            if entry:
+                by_file[name] = {
+                    key: value
+                    for key, value in entry.items()
+                    if not key.startswith('_nas_')
+                }
+    return [
+        by_file[name]
+        for name in dict.fromkeys(
+            str(path or '').strip().replace('\\', '/') for path in stored_paths
+        )
+        if name in by_file
+    ]
 
 
 def list_entries_for_playlist(

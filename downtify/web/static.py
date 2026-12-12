@@ -12,14 +12,50 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StaticHTTPException
 
 from downtify.core import paths
+from downtify.library import storage_probe
 from downtify.library.catalog import (
     resolve_library_file,
 )
+from downtify.library.nas_catalog import NAS_PREFIX
+from downtify.player.smb_media import SmbMediaResponse
 from downtify.services import state as app_state
 from downtify.upgrade.deemix import alias_file
 
 #: ``Cache-Control`` for the hashed files under ``assets/``.
 IMMUTABLE_ASSET = 'public, max-age=31536000, immutable'
+
+
+def nas_media_response(
+    stored: str, *, media_type: str, video: bool = False, cover: bool = False
+) -> SmbMediaResponse | None:
+    """Build a stream for registered NAS media after caller authorization."""
+    state = app_state.state
+    catalog = state.nas_catalog
+    if catalog is None or state.settings_path is None:
+        return None
+    entry = catalog.entry(stored)
+    if entry is None:
+        return None
+    if stored in app_state.library_context().hidden_files:
+        return None
+    candidate = catalog.destination()
+    if candidate is None:
+        return None
+    relative = (
+        catalog.video(stored) if video else stored.removeprefix(NAS_PREFIX)
+    )
+    if cover:
+        image = entry.get('_nas_cover')
+        if not image:
+            return None
+        relative, media_type = image
+    if relative is None:
+        return None
+    config_path = state.settings_path.with_name(storage_probe.CONFIG_NAME)
+    password = storage_probe.read_password(config_path, candidate)
+    return SmbMediaResponse(
+        candidate, password, relative, media_type=media_type
+    )
 
 
 def read_library_file(stored: str) -> Optional[Path]:

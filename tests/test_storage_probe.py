@@ -5,6 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 from downtify.library import storage_probe as storage
+from downtify.library.nas_catalog import NasCatalog
 from downtify.web.routes import settings
 
 
@@ -137,6 +138,7 @@ async def test_storage_endpoint_reuses_password_without_returning_it(
         'has_password': True,
     }
     assert await settings.get_storage_candidate(request) == {
+        'active': False,
         'candidate': storage.candidate_from(form),
         'has_password': True,
     }
@@ -149,3 +151,52 @@ async def test_storage_endpoint_reuses_password_without_returning_it(
         'bad-replacement',
         'working-test-password',
     ]
+
+
+@pytest.mark.asyncio
+async def test_storage_activation_preserves_catalog_and_saved_password(
+    tmp_path, monkeypatch
+):
+    config = tmp_path / storage.CONFIG_NAME
+    catalog = NasCatalog(tmp_path / 'nas.db')
+    candidate = storage.candidate_from({
+        'kind': 'smb',
+        'server': 'nas.local',
+        'share': 'Music',
+        'username': 'listener',
+    })
+    storage.save_candidate(config, candidate, 'test-password')
+    monkeypatch.setattr(
+        settings.state, 'settings_path', tmp_path / 'settings.json'
+    )
+    monkeypatch.setattr(settings.state, 'nas_catalog', catalog)
+    monkeypatch.setattr(settings.deps, 'request_is_admin', lambda _: True)
+    form = {'active': True}
+
+    async def payload(_):
+        return form
+
+    monkeypatch.setattr(settings.deps, 'json_object', payload)
+    monkeypatch.setattr(
+        storage, 'probe', lambda *_: {'ok': False, 'code': 'write'}
+    )
+    assert (await settings.set_storage_active(Mock()))['ok'] is False
+    assert catalog.active_destination() is None
+
+    def probe(location, password):
+        assert location == candidate
+        assert password == 'test-password'
+        return {'ok': True}
+
+    monkeypatch.setattr(storage, 'probe', probe)
+    assert await settings.set_storage_active(Mock()) == {
+        'ok': True,
+        'active': True,
+    }
+    assert NasCatalog(tmp_path / 'nas.db').active_destination() == candidate
+    form['active'] = False
+    assert await settings.set_storage_active(Mock()) == {
+        'ok': True,
+        'active': False,
+    }
+    assert catalog.destination() == candidate

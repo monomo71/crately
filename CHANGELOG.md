@@ -1,5 +1,10 @@
 # Crately changelog
 
+## 0.3.0-rc.1
+
+- Select a saved SMB share as the destination for new music and video downloads. Crately verifies each upload before removing temporary audio files.
+- Browse local and NAS tracks together and stream NAS media through Crately. Existing files stay in their current location.
+
 ## 0.2.1
 
 - Store the NAS password encrypted when saving the storage location. Reuse it for future tests of the same share without exposing it in the browser.

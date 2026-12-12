@@ -514,6 +514,9 @@ async def update_settings_endpoint(
     return state.settings
 
 
+_storage_settings_lock = asyncio.Lock()
+
+
 @router.get('/api/settings/storage')
 async def get_storage_candidate(request: Request) -> dict[str, Any]:
     if not deps.request_is_admin(request):
@@ -524,7 +527,14 @@ async def get_storage_candidate(request: Request) -> dict[str, Any]:
     candidate, has_password = await asyncio.to_thread(
         storage_probe.read_candidate, path
     )
-    return {'candidate': candidate, 'has_password': has_password}
+    active = state.nas_catalog and await asyncio.to_thread(
+        state.nas_catalog.active_destination
+    )
+    return {
+        'candidate': candidate,
+        'has_password': has_password,
+        'active': bool(active),
+    }
 
 
 @router.post('/api/settings/storage')
@@ -540,24 +550,70 @@ async def test_storage_candidate(request: Request) -> dict[str, Any]:
     if state.settings_path is None:
         raise HTTPException(status_code=503, detail='Settings unavailable')
     path = state.settings_path.with_name(storage_probe.CONFIG_NAME)
-    raw_password = payload.get('password')
-    password = raw_password if isinstance(raw_password, str) else ''
-    if not password:
-        password = await asyncio.to_thread(
-            storage_probe.read_password, path, candidate
+    async with _storage_settings_lock:
+        if payload.get('save') is True and state.nas_catalog:
+            bound = await asyncio.to_thread(state.nas_catalog.destination)
+            if bound is not None and candidate != bound:
+                return {'ok': False, 'code': 'bound'}
+        raw_password = payload.get('password')
+        password = raw_password if isinstance(raw_password, str) else ''
+        if not password:
+            password = await asyncio.to_thread(
+                storage_probe.read_password, path, candidate
+            )
+
+        result = await asyncio.to_thread(
+            storage_probe.probe, candidate, password
+        )
+        if result['ok'] and payload.get('save') is True:
+            try:
+                await asyncio.to_thread(
+                    storage_probe.save_candidate, path, candidate, password
+                )
+            except (OSError, ValueError):
+                return {'ok': False, 'code': 'save'}
+            result['candidate'] = candidate
+            result['has_password'] = candidate['kind'] == 'smb' and bool(
+                password
+            )
+        return result
+
+
+@router.post('/api/settings/storage/active')
+async def set_storage_active(request: Request) -> dict[str, Any]:
+    if not deps.request_is_admin(request):
+        raise HTTPException(status_code=403, detail='Admin required')
+    if state.settings_path is None or state.nas_catalog is None:
+        raise HTTPException(status_code=503, detail='Settings unavailable')
+    payload = await deps.json_object(request)
+    active = payload.get('active')
+    if not isinstance(active, bool):
+        raise HTTPException(
+            status_code=422, detail='Choose local or NAS storage'
         )
 
-    result = await asyncio.to_thread(storage_probe.probe, candidate, password)
-    if result['ok'] and payload.get('save') is True:
+    def apply():
+        catalog = state.nas_catalog
+        if not active:
+            catalog.set_active(None)
+            return {'ok': True, 'active': False}
+        path = state.settings_path.with_name(storage_probe.CONFIG_NAME)
+        candidate, _ = storage_probe.read_candidate(path)
+        if not candidate or candidate['kind'] != 'smb':
+            return {'ok': False, 'code': 'noShare'}
+        result = storage_probe.probe(
+            candidate, storage_probe.read_password(path, candidate)
+        )
+        if not result['ok']:
+            return result
         try:
-            await asyncio.to_thread(
-                storage_probe.save_candidate, path, candidate, password
-            )
-        except (OSError, ValueError):
-            return {'ok': False, 'code': 'save'}
-        result['candidate'] = candidate
-        result['has_password'] = candidate['kind'] == 'smb' and bool(password)
-    return result
+            catalog.set_active(candidate)
+        except ValueError:
+            return {'ok': False, 'code': 'bound'}
+        return {'ok': True, 'active': True}
+
+    async with _storage_settings_lock:
+        return await asyncio.to_thread(apply)
 
 
 @router.post('/api/deemix/test')

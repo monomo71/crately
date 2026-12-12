@@ -30,12 +30,16 @@
               autocomplete="off"
             />
           </div>
+          <p>{{ t(active ? 'storage.activeNas' : 'storage.activeLocal') }}</p>
           <div class="flex flex-wrap gap-2">
             <UiButton type="submit" :loading="busy" :disabled="loading">
               {{ t('storage.test') }}
             </UiButton>
             <UiButton type="button" :disabled="busy || loading" @click="check(true)">
               {{ t('storage.save') }}
+            </UiButton>
+            <UiButton v-if="active || savedDestination?.kind === 'smb'" type="button" @click="setActive(!active)">
+              {{ t(active ? 'storage.useLocal' : 'storage.useNas') }}
             </UiButton>
           </div>
         </fieldset>
@@ -62,12 +66,14 @@ const form = reactive({
   kind: 'folder', path: '', server: '', share: '', folder: '', username: '', password: '',
 })
 const loading = ref(true)
+const active = ref(false)
+const hasPassword = ref(false)
 const busy = ref(false)
 const ok = ref(false)
 const message = ref('')
 const savedDestination = ref(null)
 const usesSavedPassword = computed(() =>
-  savedDestination.value && form.kind === 'smb' &&
+  hasPassword.value && savedDestination.value && form.kind === 'smb' &&
   ['kind', 'server', 'share', 'folder', 'username'].every(
     (field) => form[field] === savedDestination.value[field]
   )
@@ -78,7 +84,9 @@ onMounted(async () => {
   try {
     const { data } = await API.getStorageCandidate()
     if (data.candidate) Object.assign(form, data.candidate)
-    if (data.has_password) savedDestination.value = data.candidate
+    savedDestination.value = data.candidate
+    hasPassword.value = data.has_password
+    active.value = data.active
   } catch {
     message.value = t('storage.failed')
   } finally {
@@ -95,7 +103,8 @@ async function check(save) {
     ok.value = data.ok
     if (data.ok && save) {
       Object.assign(form, data.candidate)
-      savedDestination.value = data.has_password ? data.candidate : null
+      savedDestination.value = data.candidate
+      hasPassword.value = data.has_password
     }
     message.value = data.ok
       ? t(save ? 'storage.saved' : 'storage.passed')
@@ -105,6 +114,21 @@ async function check(save) {
     message.value = t('storage.failed')
   } finally {
     form.password = ''
+    busy.value = false
+  }
+}
+async function setActive(value) {
+  busy.value = true
+  message.value = ''
+  try {
+    const { data } = await API.setStorageActive(value)
+    ok.value = data.ok
+    if (data.ok) active.value = data.active
+    else message.value = t(`storage.steps.${data.code}`)
+  } catch {
+    ok.value = false
+    message.value = t('storage.failed')
+  } finally {
     busy.value = false
   }
 }

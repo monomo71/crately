@@ -11,6 +11,7 @@ from typing import (
 
 from loguru import logger
 
+from downtify.library.catalog import entry_content_key
 from downtify.library.paths import (
     locate_library_file,
     slskd_dir_from_downloader,
@@ -147,7 +148,8 @@ def _upsert_track_in_playlists(
     dl_dir = Path(state.downloader.download_dir)
     slskd = slskd_dir_from_downloader(state.downloader)
     full = locate_library_file(filename, dl_dir, slskd)
-    if full is None:
+    entry = state.nas_catalog.entry(filename) if state.nas_catalog else None
+    if full is None and entry is None:
         return
     catalog = state.playlist_catalog
     primary = str(primary_playlist or '').strip()
@@ -165,7 +167,14 @@ def _upsert_track_in_playlists(
         if batch_jobs.hidden_from_playlist(pl_name, song, filename):
             continue
         order = primary_order if pl_name == primary else 0
-        catalog.upsert_track(pl_name, song, filename, full, track_order=order)
+        catalog.upsert_track(
+            pl_name,
+            song,
+            filename,
+            full,
+            track_order=order,
+            content_key=entry_content_key(entry) if entry else None,
+        )
 
 
 def register_download_playlists_on_disk(

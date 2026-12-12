@@ -1590,7 +1590,9 @@ class Downloader:
         no id to compare against.
         """
 
-        release_only = song.get('_monitor_release') or song.get('_complete_album')
+        release_only = song.get('_monitor_release') or song.get(
+            '_complete_album'
+        )
         exact = self.existing_filename_for(song, subdir)
         if exact is not None:
             if release_only:
@@ -1831,6 +1833,12 @@ class Downloader:
         progress_cb: Optional[ProgressCallback] = None,
         subdir: Optional[str] = None,
     ) -> str:
+        destination = getattr(self, 'download_destination', None)
+        if destination is not None:
+            return destination(self, song, progress_cb, subdir)
+        return self._download_with_policy(song, progress_cb, subdir)
+
+    def _download_with_policy(self, song, progress_cb, subdir) -> str:
         policy = getattr(self, 'download_policy', None)
         if policy is None:
             return self._download_inner(song, progress_cb, subdir)
@@ -1946,8 +1954,8 @@ class Downloader:
         trash = getattr(self, 'trash_store', None)
         if trash is not None and trash.blocked(song):
             raise DownloadPolicyBlocked('library_trash_excluded')
-        skip_existing = (
-            not self.overwrite_existing_files or bool(song.get('_complete_album'))
+        skip_existing = not self.overwrite_existing_files or bool(
+            song.get('_complete_album')
         )
         if skip_existing and self._can_resolve_path_early(song):
             existing = self.find_existing_download(song, subdir)

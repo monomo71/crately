@@ -1,0 +1,74 @@
+"""A NAS upload may be retried without overwriting existing media."""
+
+from contextlib import contextmanager
+from unittest.mock import Mock
+
+import pytest
+from smbprotocol.exceptions import SMBOSError
+from smbprotocol.header import NtStatus
+
+from downtify.library import storage_publish as storage
+
+
+@pytest.fixture
+def share(tmp_path, monkeypatch):
+    folder = tmp_path / 'share'
+    folder.mkdir()
+    root = r'\\nas\Music'
+
+    @contextmanager
+    def connect(_candidate, _password):
+        yield root, {}
+
+    def local(path):
+        assert path.startswith(root)
+        return folder.joinpath(*path[len(root) :].lstrip('\\').split('\\'))
+
+    def rename(source, dest, **_):
+        if local(dest).exists():
+            raise SMBOSError(NtStatus.STATUS_OBJECT_NAME_COLLISION, dest)
+        local(source).rename(local(dest))
+
+    monkeypatch.setattr(storage, 'smb_connection', connect)
+    client = Mock()
+    monkeypatch.setattr(storage, 'smbclient', client)
+    client.makedirs.side_effect = lambda path, **_: local(path).mkdir(
+        parents=True, exist_ok=True
+    )
+    client.open_file.side_effect = lambda path, mode, **_: local(path).open(
+        mode
+    )
+    client.rename.side_effect = rename
+    client.remove.side_effect = lambda path, **_: local(path).unlink()
+    return folder, client
+
+
+def test_publish_is_verified_idempotent_and_preserves_a_conflict(
+    tmp_path, share
+):
+    folder, _ = share
+    source = tmp_path / 'staging'
+    source.write_bytes(b'original')
+    relative = 'Artist/Album/file.bin'
+    storage.publish_smb({}, '', source, relative)
+    storage.publish_smb({}, '', source, relative)
+
+    source.write_bytes(b'different')
+    with pytest.raises(storage.StorageConflict):
+        storage.publish_smb({}, '', source, relative)
+    target = folder / relative
+    assert target.read_bytes() == b'original'
+    assert list(target.parent.iterdir()) == [target]
+    assert source.read_bytes() == b'different'
+
+
+def test_publish_does_not_expose_a_failed_transfer(tmp_path, share):
+    folder, client = share
+    source = tmp_path / 'staging'
+    source.write_bytes(b'original')
+    client.rename.side_effect = OSError('NAS disconnected')
+
+    with pytest.raises(OSError, match='disconnected'):
+        storage.publish_smb({}, '', source, 'file.bin')
+    assert list(folder.iterdir()) == []
+    assert source.read_bytes() == b'original'

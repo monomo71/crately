@@ -1382,6 +1382,10 @@ function getStorageCandidate() {
   return API.get('/api/settings/storage')
 }
 
+function setStorageActive(active) {
+  return API.post('/api/settings/storage/active', { active })
+}
+
 function testStorageCandidate(config) {
   return API.post('/api/settings/storage', config)
 }
@@ -1671,6 +1675,7 @@ export default {
   getSettings,
   suggestDirs,
   getStorageCandidate,
+  setStorageActive,
   testStorageCandidate,
   setSettings,
   testSlskd,

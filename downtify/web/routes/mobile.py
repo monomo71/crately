@@ -53,6 +53,7 @@ from downtify.web import deps
 from downtify.web.routes import library_tools as library_tools_routes
 from downtify.web.routes import likes as likes_routes
 from downtify.web.routes import playlists as playlists_routes
+from downtify.web.static import nas_media_response
 
 router = APIRouter(prefix='/api/v1')
 
@@ -72,10 +73,8 @@ def _refresh() -> int:
     return _sync().refresh(list_library_entries(app_state.library_context()))
 
 
-def _track_path(
-    track_id: str, request: Request
-) -> tuple[dict[str, Any], Path]:
-    """A track's row and file, or 404."""
+def _visible_track_row(track_id: str, request: Request) -> dict[str, Any]:
+    """A track's row after applying device and library access rules."""
 
     sync = _sync()
     row = sync.row_for(track_id)
@@ -110,6 +109,13 @@ def _track_path(
         visibility_request = Request({**request.scope, 'state': state})
     if not access.filter_paths_for_request([row['file']], visibility_request):
         raise HTTPException(status_code=404, detail='Track not found')
+    return row
+
+
+def _track_path(
+    track_id: str, request: Request
+) -> tuple[dict[str, Any], Path]:
+    row = _visible_track_row(track_id, request)
     full = resolve_library_file(row['file'], app_state.library_context())
     if full is None:
         raise HTTPException(status_code=404, detail='File not found')
@@ -157,14 +163,18 @@ async def library(
 
 @router.get('/tracks/{track_id}')
 def track(track_id: str, request: Request) -> dict[str, Any]:
-    row, _full = _track_path(track_id, request)
-    return row
+    return _visible_track_row(track_id, request)
 
 
 @router.get('/tracks/{track_id}/lyrics')
 def track_lyrics(track_id: str, request: Request) -> dict[str, Any]:
     """``{synced, plain}``: the ``.lrc`` sidecar and the embedded lyrics."""
 
+    row = _visible_track_row(track_id, request)
+    catalog = app_state.state.nas_catalog
+    entry = catalog.entry(row['file']) if catalog else None
+    if entry and row['file'] not in app_state.library_context().hidden_files:
+        return entry.get('_nas_lyrics', {'plain': '', 'synced': ''})
     _row, full = _track_path(track_id, request)
     return read_track_lyrics(full)
 
@@ -755,8 +765,29 @@ async def stream(
     adds a ``Content-Disposition`` for saving the file.
     """
 
-    row, full = await asyncio.to_thread(_track_path, track_id, request)
+    row = await asyncio.to_thread(_visible_track_row, track_id, request)
+    full = await asyncio.to_thread(
+        resolve_library_file, row['file'], app_state.library_context()
+    )
     fmt = fmt.lower()
+    if full is None:
+        stored_path = Path(row['file'])
+        remote = await asyncio.to_thread(
+            nas_media_response,
+            row['file'],
+            media_type=audio_media_type(stored_path),
+        )
+        if remote is None:
+            raise HTTPException(status_code=404, detail='File not found')
+        if fmt != 'original' and fmt not in FORMATS:
+            raise HTTPException(status_code=400, detail='Unknown format')
+        if fmt != 'original':
+            remote.headers['X-Downtify-Transcoded'] = 'no'
+        if download:
+            remote.headers['Content-Disposition'] = _download_name(
+                row, stored_path.suffix
+            )
+        return remote
     headers = {'Cache-Control': _PRIVATE_CACHE}
     if fmt != 'original':
         transcoder = app_state.state.transcoder
@@ -801,6 +832,12 @@ async def cover(
     """The track's cover: ``size=150|300|600`` (longest side, px) or full
     size when omitted. Cached on the server, ETag for conditional GETs."""
 
+    row = await asyncio.to_thread(_visible_track_row, track_id, request)
+    remote = await asyncio.to_thread(
+        nas_media_response, row['file'], media_type='image/jpeg', cover=True
+    )
+    if remote is not None:
+        return remote
     _row, full = await asyncio.to_thread(_track_path, track_id, request)
     thumbs = app_state.state.cover_thumbs
     if thumbs is None:

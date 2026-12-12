@@ -155,16 +155,21 @@ class PlaylistCatalog:  # noqa: PLR0904
         playlist_name: str,
         song: dict[str, Any],
         filename: str,
-        full_path: Path,
+        full_path: Path | None,
         *,
         track_order: int = 0,
+        content_key: str | None = None,
     ) -> None:
         pl_name = str(playlist_name or '').strip()
         tid = _catalog_track_id(song)
         name = _norm_path(filename)
         if not pl_name or not tid or not name:
             return
-        ck = file_content_key(full_path)
+        ck = (
+            file_content_key(full_path)
+            if full_path is not None
+            else content_key
+        )
         self.ensure_playlist(pl_name, spotify_id=None)
         self._write_member(pl_name, tid, ck, name, int(track_order))
 

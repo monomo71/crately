@@ -71,12 +71,15 @@ from downtify.library.catalog import (
 from downtify.library.catalog_worker import start_catalog_worker
 from downtify.library.external_sync import ExternalSyncJob
 from downtify.library.metadata_cache import LibraryMetadataCache
+from downtify.library.nas_catalog import NasCatalog
+from downtify.library.nas_ingest import NasDownloadDestination
 from downtify.library.paths_cache import (
     bind_listing_store,
     invalidate_library_paths_cache,
     set_listing_refresh_fn,
     set_listing_refresh_gate,
 )
+from downtify.library.storage_probe import CONFIG_NAME
 from downtify.library.sync import LibrarySync
 from downtify.library.track_index import TrackIndex
 from downtify.library.track_owners import TrackOwners
@@ -815,6 +818,9 @@ def build_app() -> FastAPI:
 
     settings_path = paths.DATABASE_DIR / 'settings.json'
     app_state.state.settings_path = settings_path
+    app_state.state.nas_catalog = NasCatalog(
+        paths.DATABASE_DIR / 'nas-media.db'
+    )
     app_state.state.settings = app_settings.load_settings(settings_path)
 
     # Lives alongside settings.json in the /data volume so an uploaded
@@ -891,6 +897,13 @@ def build_app() -> FastAPI:
     # A finished download (from the UI or a monitor sweep alike) records
     # which provider fetched it and seeds its artist's profile; every
     # download, finished or not, is logged for the library usage page.
+    app_state.state.downloader.download_destination = NasDownloadDestination(
+        app_state.state.nas_catalog,
+        settings_path.with_name(CONFIG_NAME),
+        lambda: download_service.invalidate_library_paths_cache(
+            drop_entries=True
+        ),
+    )
     app_state.state.downloader.on_downloaded = download_service.after_download
     app_state.state.downloader.on_outcome = (
         download_service.record_download_outcome

@@ -45,6 +45,7 @@ from downtify.tagging.cover_thumbs import (
 from downtify.tagging.lyrics import read_track_lyrics
 from downtify.web import deps
 from downtify.web.static import (
+    nas_media_response,
     read_library_file,
 )
 
@@ -142,8 +143,8 @@ def list_tracks(request: Request) -> list[dict]:
     return tracks
 
 
-@router.get('/media/{file_path:path}')
-def serve_media(file_path: str) -> FileResponse:
+@router.api_route('/media/{file_path:path}', methods=['GET', 'HEAD'])
+def serve_media(file_path: str, request: Request) -> Response:
     """Serve a library file by its library path.
 
     Covers what the ``/downloads`` static mount can't: slskd downloads
@@ -152,6 +153,14 @@ def serve_media(file_path: str) -> FileResponse:
     """
     full = read_library_file(file_path)
     if full is None:
+        if access.filter_paths_for_request([file_path], request):
+            remote = nas_media_response(
+                file_path,
+                media_type=mimetypes.guess_type(file_path)[0]
+                or 'application/octet-stream',
+            )
+            if remote is not None:
+                return remote
         raise HTTPException(status_code=404, detail='File not found')
     return FileResponse(
         full,
@@ -375,6 +384,10 @@ def get_lyrics(file: str) -> dict:
     sidecar and the lyrics embedded in the file's tags; either may be
     empty.
     """
+    catalog = app_state.state.nas_catalog
+    entry = catalog.entry(file) if catalog else None
+    if entry and file not in app_state.library_context().hidden_files:
+        return entry.get('_nas_lyrics', {'plain': '', 'synced': ''})
     full = read_library_file(file)
     if full is None:
         raise HTTPException(status_code=404, detail='File not found')
@@ -388,6 +401,9 @@ def get_cover(file: str, size: str = ''):
     lists and grids that show it small; without it, the full image."""
     # Resolved and confined to the downloads or slskd folder, which
     # prevents path traversal.
+    remote = nas_media_response(file, media_type='image/jpeg', cover=True)
+    if remote is not None:
+        return remote
     full = read_library_file(file)
     if full is None:
         raise HTTPException(status_code=404, detail='File not found')

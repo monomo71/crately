@@ -10,6 +10,10 @@
 
 `./data` stores accounts, settings and databases. `./downloads` stores music and videos. Both paths are relative to the stack folder. For a NAS migration, stop the stack, copy and verify the media tree, set `CRATELY_DOWNLOAD_DIR` to the mounted share, and deploy. Keep the existing data mount and preserve relative media paths.
 
+### NAS storage for new downloads (0.3.0-rc.1)
+
+In **Settings → Downloads and files → Storage**, save your SMB location and select **Use saved NAS**. Crately tests the share before activating it. New media goes to the NAS after verification. A failed transfer keeps the staged audio on the server for a retry. **Use local storage** switches the destination for future downloads. Existing tracks remain available from their original location. Keep the `/data` mount because it contains the NAS catalog and credentials.
+
 ### Recover after changing the listening port
 
 Add `DOWNTIFY_PORT: "8000"` to the stack's existing `environment:` block and redeploy. Keep the port mapping pointing to container port 8000. For example, `192.168.178.51:18000:8000` means the Docker host listens on 18000 and forwards requests to Crately on 8000. The setting overrides an older port stored in the database directory. The image defaults to 8000 from version 0.1.2.

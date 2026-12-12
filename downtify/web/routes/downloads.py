@@ -48,7 +48,7 @@ from fastapi import (
     Query,
     Request,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from loguru import logger
 
 from downtify.auth.storage_quota import (
@@ -80,6 +80,7 @@ from downtify.services import state as app_state
 from downtify.services.state import state
 from downtify.sources import providers
 from downtify.web import deps
+from downtify.web.static import nas_media_response
 
 router = APIRouter(dependencies=[Depends(deps.library_only_guard)])
 
@@ -93,17 +94,28 @@ async def download_library_music_video(
     ctx = app_state.library_context()
     if not await asyncio.to_thread(
         access.filter_paths_for_request, [file], request
-    ) or not await asyncio.to_thread(resolve_library_file, file, ctx):
+    ):
+        raise HTTPException(status_code=404, detail='Track not found')
+    nas_entry = state.nas_catalog and await asyncio.to_thread(
+        state.nas_catalog.entry, file
+    )
+    if not nas_entry and not await asyncio.to_thread(
+        resolve_library_file, file, ctx
+    ):
         raise HTTPException(status_code=404, detail='Track not found')
 
     store = state.music_videos
     if store is None or state.downloader is None:
-        raise HTTPException(status_code=503, detail='Video downloads unavailable')
+        raise HTTPException(
+            status_code=503, detail='Video downloads unavailable'
+        )
     await quota.ensure_storage_quota(request)
     try:
         video = await download_service.fetch_library_music_video(file)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail='Could not download video') from exc
+        raise HTTPException(
+            status_code=502, detail='Could not download video'
+        ) from exc
     return {'status': 'saved' if video else 'not_found'}
 
 
@@ -111,16 +123,21 @@ async def download_library_music_video(
 def music_video_availability(request: Request) -> list[str]:
     """Visible library tracks with a playable clip, in one request."""
     store = state.music_videos
-    if store is None:
-        return []
-    entries = store.entries()
     ctx = app_state.library_context()
-    return [
+    entries = store.entries() if store is not None else {}
+    files = [
         file
-        for file in access.filter_paths_for_request(list(entries), request)
+        for file, video in entries.items()
         if resolve_library_file(file, ctx) is not None
-        and resolve_library_video(entries[file], ctx) is not None
+        and resolve_library_video(video, ctx) is not None
     ]
+    catalog = state.nas_catalog
+    if catalog is not None:
+        files.extend(catalog.tracks_with_video())
+    visible = access.filter_paths_for_request(
+        list(dict.fromkeys(files)), request
+    )
+    return [file for file in visible if file not in ctx.hidden_files]
 
 
 @router.get('/api/music-video')
@@ -132,6 +149,23 @@ def get_music_video(
     black bars are burnt into it, else ``null``), ``404`` when it has
     none. A video saved before its bars were measured is measured now."""
 
+    catalog = state.nas_catalog
+    remote = catalog.video(file) if catalog is not None else None
+    if (
+        remote
+        and nas_media_response(
+            file,
+            media_type=mimetypes.guess_type(remote)[0] or 'video/mp4',
+            video=True,
+        )
+        is not None
+        and access.filter_paths_for_request([file], request)
+    ):
+        return {
+            'video': remote,
+            'url': '/api/music-video/file?' + urlencode({'file': file}),
+            'crop': None,
+        }
     store = state.music_videos
     ctx = app_state.library_context()
     if store is None or resolve_library_file(file, ctx) is None:
@@ -151,10 +185,20 @@ def get_music_video(
     }
 
 
-@router.get('/api/music-video/file')
-def stream_music_video(file: str = Query(...)) -> FileResponse:
+@router.api_route('/api/music-video/file', methods=['GET', 'HEAD'])
+def stream_music_video(request: Request, file: str = Query(...)) -> Response:
     """The music video of the library song *file* (seekable)."""
 
+    catalog = state.nas_catalog
+    remote_file = catalog.video(file) if catalog is not None else None
+    if remote_file and access.filter_paths_for_request([file], request):
+        remote = nas_media_response(
+            file,
+            media_type=mimetypes.guess_type(remote_file)[0] or 'video/mp4',
+            video=True,
+        )
+        if remote is not None:
+            return remote
     store = state.music_videos
     ctx = app_state.library_context()
     video = store.get(file) if store is not None else None

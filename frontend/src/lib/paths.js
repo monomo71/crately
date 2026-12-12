@@ -20,6 +20,7 @@ export function encodePath(fileName) {
 export function fileURL(fileName) {
   const path = String(fileName || '')
   if (
+    path.startsWith('nas/') ||
     path.startsWith(SLSKD_LIBRARY_PREFIX) ||
     path.startsWith(EXTERNAL_LIBRARY_PREFIX)
   ) {
