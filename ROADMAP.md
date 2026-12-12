@@ -15,8 +15,8 @@ Crately is a self-hosted music and music-video library for listening at home or 
 - [x] Configurable HTTPS origin for mobile pairing QR codes.
 - [ ] Verify image download, updates, persistent storage and video downloads on Proxmox.
 - [x] Verify Android playback over 5G via Cloudflare Tunnel. New server downloads also appeared immediately in the mobile app (reported on 12 December 2026).
-- [ ] Verify iOS playback and test Tailscale as a second option.
-- [ ] Bring the web additions to the Android and iOS forks.
+- [ ] Test Tailscale as a second option.
+- [ ] See the later mobile client phase for iOS verification and client development.
 
 ## 3. NAS storage
 
@@ -64,3 +64,10 @@ Crately is a self-hosted music and music-video library for listening at home or 
 
 - [ ] Add themes and appearance preferences.
 - [ ] Explore desktop clients for macOS and Windows.
+
+## 14. Mobile clients (later)
+
+- [ ] Adapt the Android app in a dedicated repository with its own roadmap.
+- [ ] Adapt the iOS app in a separate repository with its own roadmap. Test pairing and playback during that phase, starting with the iOS Simulator in Xcode.
+
+This repository tracks the Crately server and web app, including the shared API and pairing contract.
