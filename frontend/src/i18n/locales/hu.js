@@ -1,4 +1,7 @@
+import storage from '../storageMessages.js'
+
 export default {
+  storage,
   artistSuggestions: {
     title: 'Követhető előadók',
     listening: 'A hallgatásaid alapján',

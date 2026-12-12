@@ -1,4 +1,7 @@
+import storage from '../storageMessages.js'
+
 export default {
+  storage,
   artistSuggestions: {
     title: 'Артисты, за которыми стоит следить',
     listening: 'По вашему прослушиванию',

@@ -48,7 +48,7 @@ from downtify.integrations import (
 from downtify.integrations.navidrome import (
     _effective_navidrome_settings,
 )
-from downtify.library import library_only
+from downtify.library import library_only, storage_probe
 from downtify.library.external import (
     effective_external_library,
 )
@@ -512,6 +512,41 @@ async def update_settings_endpoint(
             'library_only': library_only.enabled(state.settings),
         })
     return state.settings
+
+
+@router.get('/api/settings/storage')
+async def get_storage_candidate(request: Request) -> dict[str, Any]:
+    if not deps.request_is_admin(request):
+        raise HTTPException(status_code=403, detail='Admin required')
+    if state.settings_path is None:
+        raise HTTPException(status_code=503, detail='Settings unavailable')
+    path = state.settings_path.with_name(storage_probe.CONFIG_NAME)
+    return {'candidate': await asyncio.to_thread(storage_probe.read_candidate, path)}
+
+
+@router.post('/api/settings/storage')
+async def test_storage_candidate(request: Request) -> dict[str, Any]:
+    if not deps.request_is_admin(request):
+        raise HTTPException(status_code=403, detail='Admin required')
+    payload = await deps.json_object(request)
+    try:
+        candidate = storage_probe.candidate_from(payload)
+    except ValueError as exc:
+        return {'ok': False, 'code': str(exc)}
+
+    password = payload.get('password')
+    result = await asyncio.to_thread(
+        storage_probe.probe, candidate, password if isinstance(password, str) else '',
+    )
+    if result['ok'] and payload.get('save') is True:
+        if state.settings_path is None:
+            return {'ok': False, 'code': 'save'}
+        path = state.settings_path.with_name(storage_probe.CONFIG_NAME)
+        try:
+            await asyncio.to_thread(storage_probe.save_candidate, path, candidate)
+        except OSError:
+            return {'ok': False, 'code': 'save'}
+    return result
 
 
 @router.post('/api/deemix/test')

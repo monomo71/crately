@@ -5,11 +5,35 @@ import sys
 from pathlib import PurePosixPath
 
 MEDIA = {
-    '.aac', '.aiff', '.alac', '.avi', '.flac', '.lrc', '.m3u', '.m3u8',
-    '.m4a', '.m4v', '.mkv', '.mov', '.mp3', '.mp4', '.mpeg', '.mpg', '.ogg',
-    '.opus', '.wav', '.webm', '.wma', '.wmv',
+    '.aac',
+    '.aiff',
+    '.alac',
+    '.avi',
+    '.flac',
+    '.lrc',
+    '.m3u',
+    '.m3u8',
+    '.m4a',
+    '.m4v',
+    '.mkv',
+    '.mov',
+    '.mp3',
+    '.mp4',
+    '.mpeg',
+    '.mpg',
+    '.ogg',
+    '.opus',
+    '.wav',
+    '.webm',
+    '.wma',
+    '.wmv',
 }
-PRIVATE_NAMES = {'cookies.txt', '.auth_secret', 'settings.json'}
+PRIVATE_NAMES = {
+    'cookies.txt',
+    '.auth_secret',
+    'settings.json',
+    'storage-candidate.json',
+}
 PRIVATE_ROOTS = {'data', 'docker', 'downloads'}
 
 index = subprocess.check_output(['git', 'ls-files', '-z'])
@@ -22,9 +46,12 @@ for name in filter(None, tracked):
     if private_env:
         blocked.append(name)
         continue
-    database_sidecar = filename.endswith(
-        ('.db-shm', '.db-wal', '.sqlite3-wal', '.sqlite3-shm')
-    )
+    database_sidecar = filename.endswith((
+        '.db-shm',
+        '.db-wal',
+        '.sqlite3-wal',
+        '.sqlite3-shm',
+    ))
     if (
         path.parts[0] in PRIVATE_ROOTS
         or path.suffix.lower() in MEDIA | {'.sqlite', '.sqlite3', '.db'}

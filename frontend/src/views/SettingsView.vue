@@ -596,6 +596,8 @@
               </SettingRow>
             </SettingGroup>
 
+            <StorageSettings />
+
             <SettingGroup :title="t('settings.filesGroup')">
               <SettingRow
                 :label="t('settings.template')"
@@ -1495,6 +1497,7 @@ import NormalizationSettings from '/src/components/settings/NormalizationSetting
 import NavidromeRatings from '/src/components/settings/NavidromeRatings.vue'
 import ServerPortSetting from '/src/components/settings/ServerPortSetting.vue'
 import { lazyComponent } from '/src/components/ui/lazy'
+import StorageSettings from '/src/components/settings/StorageSettings.vue'
 import SettingGroup from '/src/components/settings/SettingGroup.vue'
 import SettingRow from '/src/components/settings/SettingRow.vue'
 import SourceOrder from '/src/components/settings/SourceOrder.vue'

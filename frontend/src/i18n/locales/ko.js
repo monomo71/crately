@@ -1,4 +1,7 @@
+import storage from '../storageMessages.js'
+
 export default {
+  storage,
   artistSuggestions: {
     title: '팔로우할 아티스트',
     listening: '감상 기록 기반',

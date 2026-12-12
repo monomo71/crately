@@ -1378,6 +1378,14 @@ function getSettings() {
   return API.get('/api/settings', { params: { client_id: sessionID } })
 }
 
+function getStorageCandidate() {
+  return API.get('/api/settings/storage')
+}
+
+function testStorageCandidate(config) {
+  return API.post('/api/settings/storage', config)
+}
+
 function suggestDirs(path) {
   return API.get('/api/fs/dirs', {
     params: { path: path || '', client_id: sessionID },
@@ -1662,6 +1670,8 @@ export default {
   resumeQueue,
   getSettings,
   suggestDirs,
+  getStorageCandidate,
+  testStorageCandidate,
   setSettings,
   testSlskd,
   testDeemix,

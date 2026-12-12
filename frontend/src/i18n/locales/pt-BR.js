@@ -1,4 +1,7 @@
+import storage from '../storageMessages.js'
+
 export default {
+  storage,
   artistSuggestions: {
     title: 'Artistas para seguir',
     listening: 'Com base no que você ouve',

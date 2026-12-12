@@ -1,4 +1,7 @@
+import storage from '../storageMessages.js'
+
 export default {
+  storage,
   artistSuggestions: {
     title: 'Καλλιτέχνες για να ακολουθήσεις',
     listening: 'Με βάση όσα ακούς',

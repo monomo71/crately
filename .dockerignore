@@ -37,3 +37,5 @@ data/
 **/cookies.txt
 **/.auth_secret
 **/settings.json
+
+**/storage-candidate.json

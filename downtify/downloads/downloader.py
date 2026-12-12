@@ -43,37 +43,63 @@ from mutagen.oggvorbis import OggVorbis
 from yt_dlp.postprocessor.ffmpeg import FFmpegExtractAudioPP
 from yt_dlp.utils import PostProcessingError
 
-from downtify.tagging import cover_sources
+from downtify.downloads.download_sources import track_keys
+from downtify.downloads.log import (
+    OUTCOME_COMPLETED,
+    OUTCOME_FAILED,
+    OUTCOME_SKIPPED,
+)
+from downtify.downloads.naming import sanitize_file_name
+from downtify.downloads.policy import DownloadPolicyBlocked
 from downtify.library import name_index as library_name_index
-from downtify.sources.ytdlp import health as ytdlp_health
+from downtify.library.catalog import UPGRADE_STAGING_MARKER
+from downtify.library.name_index import AUDIO_EXTENSIONS
+from downtify.library.paths import (
+    library_stored_path,
+    slskd_dir_from_downloader,
+)
 from downtify.metadata import deezer as deezer_mod
 from downtify.metadata import isrc as isrc_mod
+from downtify.metadata import spotify as spotify_mod
+from downtify.metadata.itunes import fetch_genre as _fetch_itunes_genre
+from downtify.monitor.release_files import matches_release
+from downtify.playlists.m3u import sanitize_playlist_name
+from downtify.sources.deemix import download_from_deemix, normalize_settings
+from downtify.sources.providers import (
+    cover_resolution,
+    enrich_from_match,
+    excluded_source,
+    excluding_sources,
+    find_match,
+    find_match_for_video,
+    find_match_soundcloud,
+    find_match_youtube_only,
+    parse_soundcloud_url,
+    soundcloud_track_url,
+)
+from downtify.sources.slskd import download_from_slskd, normalize_slskd_quality
+from downtify.sources.slskd import take_miss as take_slskd_miss
+from downtify.sources.ytdlp import health as ytdlp_health
+from downtify.sources.ytdlp.cookie_refresh import note_ytdlp_message
+from downtify.sources.ytdlp.cookies import CookiesStore, private_cookiefile
+from downtify.sources.ytdlp.folder import YtdlpFolder
+from downtify.tagging import cover_sources
 from downtify.tagging import lyrics as lyrics_mod
 from downtify.tagging import replaygain as replaygain_mod
-from downtify.metadata import spotify as spotify_mod
-from downtify.tagging.album_artist import (VARIOUS_ARTISTS, filing_artist)
-from downtify.upgrade.audio_formats import (avoided, normalize_formats)
-from downtify.upgrade.audio_quality import (at_least_as_good, describe_quality, probe_quality)
-from downtify.tagging.content_advisory import (ADVISORY_EXPLICIT, ADVISORY_TAG, MP4_ADVISORY_ATOM)
-from downtify.sources.ytdlp.cookie_refresh import (note_ytdlp_message)
-from downtify.sources.ytdlp.cookies import (CookiesStore, private_cookiefile)
-from downtify.tagging.cover_art import (extract_embedded_cover)
-from downtify.sources.deemix import (download_from_deemix, normalize_settings)
-from downtify.downloads.log import (OUTCOME_COMPLETED, OUTCOME_FAILED, OUTCOME_SKIPPED)
-from downtify.downloads.policy import (DownloadPolicyBlocked)
-from downtify.downloads.download_sources import (track_keys)
-from downtify.downloads.naming import (sanitize_file_name)
-from downtify.tagging.image_size import (image_short_side)
-from downtify.metadata.itunes import (fetch_genre as _fetch_itunes_genre)
-from downtify.library.catalog import (UPGRADE_STAGING_MARKER)
-from downtify.library.name_index import (AUDIO_EXTENSIONS)
-from downtify.library.paths import (library_stored_path, slskd_dir_from_downloader)
-from downtify.playlists.m3u import (sanitize_playlist_name)
-from downtify.sources.providers import (cover_resolution, enrich_from_match, excluded_source, excluding_sources, find_match, find_match_for_video, find_match_soundcloud, find_match_youtube_only, parse_soundcloud_url, soundcloud_track_url)
-from downtify.monitor.release_files import (matches_release)
-from downtify.sources.slskd import (download_from_slskd, normalize_slskd_quality)
-from downtify.sources.slskd import (take_miss as take_slskd_miss)
-from downtify.sources.ytdlp.folder import (YtdlpFolder)
+from downtify.tagging.album_artist import VARIOUS_ARTISTS, filing_artist
+from downtify.tagging.content_advisory import (
+    ADVISORY_EXPLICIT,
+    ADVISORY_TAG,
+    MP4_ADVISORY_ATOM,
+)
+from downtify.tagging.cover_art import extract_embedded_cover
+from downtify.tagging.image_size import image_short_side
+from downtify.upgrade.audio_formats import avoided, normalize_formats
+from downtify.upgrade.audio_quality import (
+    at_least_as_good,
+    describe_quality,
+    probe_quality,
+)
 
 # Extensions that count as "this song is already downloaded". Deliberately
 # excludes sidecars written next to the audio (.lrc, cover.jpg, .m3u) so a

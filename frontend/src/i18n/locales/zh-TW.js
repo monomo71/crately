@@ -1,4 +1,7 @@
+import storage from '../storageMessages.js'
+
 export default {
+  storage,
   artistSuggestions: {
     title: '值得追蹤的藝人',
     listening: '根據你的收聽記錄',

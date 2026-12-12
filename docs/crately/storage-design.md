@@ -1,12 +1,12 @@
 # Storage and automatic imports
 
-These features are planned. [Existing folder sync](../features/external-library.md) already indexes tagged music and enriches it where possible. It leaves files in their original folders and is not a storage migration.
+Crately 0.2.0 adds a destination connection test. Moving the library and automatically importing files are planned. [Existing folder sync](../features/external-library.md) already indexes tagged music and enriches it where possible. It leaves files in their original folders and is not a storage migration.
 
 ## 1. Set up storage in Settings
 
-Add an administrator screen under **Settings → Storage** with a destination and a connection test. The first targets are a folder Crately can already access and a direct SMB connection by server address and share, with credentials entered in the web interface. Show whether the destination permits listing, writing, renaming and deleting a test file. Keep credentials server-side and out of logs and settings responses.
+Open **Settings → Downloads & files → Storage** as an administrator to test or save a proposed location. The check lists the folder, writes a disposable file, reads it back, renames it and deletes it. Saving keeps the location details and does not store the SMB password or change the active library. Use HTTPS when entering credentials remotely. The first targets are a folder Crately can already access and a direct SMB connection by server address and share, with credentials entered in the web interface. Show whether the destination permits listing, writing, renaming and deleting a test file. Keep credentials server-side and out of logs and settings responses.
 
-Direct SMB is the intended route for a stock Dockge installation with no Compose edits. A host-mounted folder, including an NFS share mounted by the host, is usable when the container already has access to it. Do not give the app Docker daemon access to create mounts. Other network protocols can be evaluated separately. Downloads and imports use the active destination. When it cannot be reached, show the error and pause affected jobs until it returns.
+Direct SMB is the intended route for a stock Dockge installation with no Compose edits. A host-mounted folder, including an NFS share mounted by the host, is usable when the container already has access to it. Do not give the app Docker daemon access to create mounts. Other network protocols can be evaluated separately. Once storage switching is implemented, downloads and imports will use the active destination. When it cannot be reached, show the error and pause affected jobs until it returns.
 
 ## 2. Move the current library
 

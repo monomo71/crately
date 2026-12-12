@@ -1,5 +1,10 @@
 # Crately changelog
 
+## 0.2.0
+
+- Test and save an SMB share or a server folder as a proposed media location.
+- Verify listing, writing, reading, renaming and deleting a temporary test file. SMB passwords are used for the test only.
+
 ## 0.1.2
 
 - Lock the standard Docker listening port to 8000, including upgrades with a different saved port.

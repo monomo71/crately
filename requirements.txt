@@ -23,7 +23,10 @@ click==8.5.1
 colorama==0.4.6 ; sys_platform == 'win32'
     # via loguru
 cryptography==51.0.0
-    # via joserfc
+    # via
+    #   joserfc
+    #   pyspnego
+    #   smbprotocol
 fastapi==0.165.0
     # via downtify
 feedparser==6.0.14
@@ -69,14 +72,20 @@ pydantic-core==2.50.5
     # via pydantic
 pysocks==1.7.1
     # via requests
+pyspnego==0.13.0
+    # via smbprotocol
 python-dotenv==1.2.4
     # via load-dotenv
 requests==2.34.2
     # via
     #   downtify
     #   ytmusicapi
+smbprotocol==1.17.0
+    # via downtify
 socksio==1.0.0
     # via httpx
+sspilib==0.6.0 ; sys_platform == 'win32'
+    # via pyspnego
 starlette==1.10.0
     # via fastapi
 typing-extensions==4.16.0

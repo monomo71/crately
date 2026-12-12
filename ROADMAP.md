@@ -20,7 +20,8 @@ Crately is a self-hosted music and music-video library for listening at home or 
 
 ## 3. NAS storage and automatic imports
 
-- [ ] Configure and test a primary media location in Settings. Start with SMB and paths already visible to Crately.
+- [x] Test and save a proposed media location in Settings, using SMB or a folder already visible to Crately.
+- [ ] Verify the connection on a real NAS and activate it as the primary storage location.
 - [ ] Move an existing media library to the new location and verify playback, including Android over 5G.
 - [ ] Watch an upload folder, organize completed transfers, enrich tags and artwork, and report files needing review.
 
