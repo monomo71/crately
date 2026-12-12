@@ -28,12 +28,12 @@ RUN npm run build
 FROM python:3.14-alpine
 
 LABEL maintainer="Henrique Sebastião <contato@henriquesebastiao.com>"
-LABEL version="0.1.1"
+LABEL version="0.1.2"
 LABEL description="Self-hosted music and video library"
 
 LABEL org.opencontainers.image.title="Crately" \
     org.opencontainers.image.description="Self-hosted music and video library." \
-    org.opencontainers.image.version="0.1.1" \
+    org.opencontainers.image.version="0.1.2" \
     org.opencontainers.image.authors="Henrique Sebastião <contato@henriquesebastiao.com>" \
     org.opencontainers.image.url="https://github.com/monomo71/crately" \
     org.opencontainers.image.source="https://github.com/monomo71/crately" \
@@ -48,6 +48,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHON_COLORS=0 \
     DOWNTIFY_LOG_LEVEL=info \
     DOWNTIFY_HEALTHCHECK=1 \
+    DOWNTIFY_PORT=8000 \
     UID=1000 \
     GID=1000 \
     UMASK=022

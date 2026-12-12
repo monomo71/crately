@@ -2791,7 +2791,7 @@ export default {
   port: {
     label: 'Port',
     hint: 'The port Crately listens on. It applies when the server starts, or right away with “Save and restart”.',
-    locked: 'Set by {source} on the server. Remove it to choose the port here.',
+    locked: 'The listening port is set by {source}. In Docker, use the Dockge port mapping to change the external port.',
     save: 'Save',
     saveRestart: 'Save and restart',
     listening: 'Listening on port {port}',

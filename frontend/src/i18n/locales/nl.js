@@ -3009,11 +3009,11 @@ export default {
     unsaved: 'Niet opgeslagen wijzigingen',
   },
   port: {
-    label: 'Haven',
+    label: 'Serverpoort',
     hint:
-      'De poort Crately luistert aan. Het is van toepassing wanneer de server start, of meteen met de Save en herstart.',
+      'De poort waarop Crately luistert. De wijziging gaat in bij de volgende start of meteen met Opslaan en opnieuw starten.',
     locked:
-      'Door {source} ingesteld op de server. Verwijder deze om hier de poort te kiezen.',
+      'De interne luisterpoort wordt ingesteld via {source}. Gebruik bij Docker de poortkoppeling in Dockge om het externe poortnummer te wijzigen.',
     save: 'Opslaan',
     saveRestart: 'Opslaan en opnieuw starten',
     listening: 'Luisteren op poort {port}',

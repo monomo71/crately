@@ -10,6 +10,10 @@
 
 `./data` stores accounts, settings and databases. `./downloads` stores music and videos. Both paths are relative to the stack folder. For a NAS migration, stop the stack, copy and verify the media tree, set `CRATELY_DOWNLOAD_DIR` to the mounted share, and deploy. Keep the existing data mount and preserve relative media paths.
 
+### Recover after changing the listening port
+
+Add `DOWNTIFY_PORT: "8000"` to the stack's existing `environment:` block and redeploy. Keep the port mapping pointing to container port 8000. For example, `192.168.178.51:18000:8000` means the Docker host listens on 18000 and forwards requests to Crately on 8000. The setting overrides an older port stored in the database directory. The image defaults to 8000 from version 0.1.2.
+
 ## Remote mobile playback
 
 1. Give the app an HTTPS hostname, for example `https://crately.warp9.nu`. Point your Cloudflare Tunnel at the Crately HTTP origin. For a tunnel running on the Docker host, the default origin is `http://127.0.0.1:8000`. From another container, use a reachable address or a shared Docker network.

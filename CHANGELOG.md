@@ -1,5 +1,11 @@
 # Crately changelog
 
+## 0.1.2
+
+- Lock the standard Docker listening port to 8000, including upgrades with a different saved port.
+- Explain the external port mapping in Settings and fix the Dutch server-port label.
+- Verify that the container serves HTTP through its published port when an older configuration specifies a different port.
+
 ## 0.1.1
 
 - Restore the download package omitted from the first Docker image.

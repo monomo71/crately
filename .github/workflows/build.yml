@@ -53,10 +53,15 @@ jobs:
           tags: crately-startup-test:local
       - name: Check that the release image starts
         run: |
-          docker run --detach --name crately-startup-test crately-startup-test:local
+          data_dir="$(mktemp -d)"
+          printf '%s\n' '{"port":18000}' > "$data_dir/server.json"
+          docker run --detach --name crately-startup-test \
+            --publish 127.0.0.1::8000 --volume "$data_dir:/data" \
+            crately-startup-test:local
           trap 'docker logs crately-startup-test; docker rm -f crately-startup-test' EXIT
+          address="$(docker port crately-startup-test 8000/tcp)"
           for attempt in {1..30}; do
-            if docker exec crately-startup-test ./healthcheck.sh; then
+            if curl --fail --silent --max-time 2 "http://$address/api/health"; then
               exit 0
             fi
             if [ "$(docker inspect --format '{{.State.Running}}' crately-startup-test)" != true ]; then
