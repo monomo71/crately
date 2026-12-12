@@ -6,7 +6,13 @@ Crately 0.2.0 adds a destination connection test. Moving the library and automat
 
 Open **Settings → Downloads & files → Storage** as an administrator to test or save a proposed location. The check lists the folder, writes a disposable file, reads it back, renames it and deletes it. Saving keeps the location details and encrypts the SMB password on the server. An empty password field reuses the saved password for the same location and username. The active library stays where it is. Keep the storage configuration and its encryption key together when backing up the data directory. Use HTTPS when entering credentials remotely. The first targets are a folder Crately can already access and a direct SMB connection by server address and share, with credentials entered in the web interface. Show whether the destination permits listing, writing, renaming and deleting a test file. Keep credentials server-side and out of logs and settings responses.
 
-Direct SMB is the intended route for a stock Dockge installation with no Compose edits. A host-mounted folder, including an NFS share mounted by the host, is usable when the container already has access to it. Do not give the app Docker daemon access to create mounts. Other network protocols can be evaluated separately. Once storage switching is implemented, downloads and imports will use the active destination. When it cannot be reached, show the error and pause affected jobs until it returns.
+Direct SMB is the intended route for a stock Dockge installation with no Compose edits. A host-mounted folder, including an NFS share mounted by the host, is usable when the container already has access to it. Do not give the app Docker daemon access to create mounts. Other network protocols can be evaluated separately.
+
+### Active storage for new downloads
+
+Keep local media storage as the default. Activating a NAS should route new media there automatically, including audio, video, artwork and lyrics. Local files created while downloading, tagging or transcoding are temporary working files. Publish a verified copy to the NAS before releasing them. The NAS copy is the only permanent media copy for new downloads in this mode.
+
+A NAS outage or conflicting file must leave the transfer pending or failed with a visible status. Keep any staged file needed for a retry. Play NAS-backed media through Crately, with seek support for audio and clips. Existing local files remain playable until the separate migration. Keep the application database, settings, credentials and any necessary caches on the server.
 
 ## 2. Move the current library
 
