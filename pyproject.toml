@@ -54,6 +54,9 @@ extend-ignore = [
     'PLW0717',
 ]
 
+[tool.ruff.lint.isort]
+known-first-party = ['downtify', 'tools']
+
 [tool.ruff.format]
 preview = true
 quote-style = 'single'
