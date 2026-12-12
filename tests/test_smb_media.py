@@ -16,6 +16,9 @@ _DATA = b'0123456789'
 @pytest.fixture
 def playback(monkeypatch):
     opened = []
+    monkeypatch.setattr(
+        smb_media, 'nas_playback_cache', smb_media.NasPlaybackCache()
+    )
 
     @contextmanager
     def media(candidate, password, relative):
@@ -77,3 +80,40 @@ def test_nas_playback_serves_full_file_without_validator(playback):
     assert response.content == _DATA
     assert response.headers['Accept-Ranges'] == 'bytes'
     assert opened[0].closed
+
+
+def test_recent_nas_download_plays_and_seeks_without_opening_smb(
+    playback, monkeypatch
+):
+    client, opened = playback
+    cache = smb_media.NasPlaybackCache()
+    monkeypatch.setattr(smb_media, 'nas_playback_cache', cache)
+    cache.put(((), 'Artist/Track.mp3'), _DATA)
+
+    response = client.get('/stream', headers={'Range': 'bytes=2-5'})
+    assert response.status_code == 206
+    assert response.content == b'2345'
+    assert not opened
+
+
+def test_playback_cache_evicts_old_bytes_and_expires(monkeypatch):
+    now = 0
+    monkeypatch.setattr(smb_media, 'monotonic', lambda: now)
+    cache = smb_media.NasPlaybackCache()
+    cache.max_bytes = 8
+    cache.put('old', b'12345')
+    cache.put('new', b'67890')
+    assert cache.get('old') is None
+    assert cache.get('new') == b'67890'
+    now += cache.lifetime
+    assert cache.get('new') is None
+
+
+def test_complete_playback_warms_cache_for_next_seek(playback):
+    client, opened = playback
+    assert (
+        client.get('/stream', headers={'Range': 'bytes=0-'}).content == _DATA
+    )
+    response = client.get('/stream', headers={'Range': 'bytes=3-5'})
+    assert response.content == b'345'
+    assert len(opened) == 1

@@ -10,9 +10,9 @@
 
 `./data` stores accounts, settings and databases. `./downloads` stores music and videos. Both paths are relative to the stack folder. For a NAS migration, stop the stack, copy and verify the media tree, set `CRATELY_DOWNLOAD_DIR` to the mounted share, and deploy. Keep the existing data mount and preserve relative media paths.
 
-### NAS storage for new downloads (0.3.0-rc.1)
+### NAS storage for new downloads (0.3.0 release candidate)
 
-In **Settings → Downloads and files → Storage**, save your SMB location and select **Use saved NAS**. Crately tests the share before activating it. New media goes to the NAS after verification. A failed transfer keeps the staged audio on the server for a retry. **Use local storage** switches the destination for future downloads. Existing tracks remain available from their original location. Keep the `/data` mount because it contains the NAS catalog and credentials.
+In **Settings → Downloads and files → Storage**, save your SMB location and select **Use saved NAS**. Crately tests the share before activating it. New media goes to the NAS after verification. A failed transfer keeps the staged audio on the server for a retry. **Use local storage** switches the destination for future downloads. Existing tracks remain available from their original location. Keep the `/data` mount because it contains the NAS catalog and credentials. Recent audio and artwork can be served from a short-lived RAM cache. Permanent media stays on the SMB share.
 
 ### Recover after changing the listening port
 

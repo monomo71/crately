@@ -900,9 +900,7 @@ def build_app() -> FastAPI:
     app_state.state.downloader.download_destination = NasDownloadDestination(
         app_state.state.nas_catalog,
         settings_path.with_name(CONFIG_NAME),
-        lambda: download_service.invalidate_library_paths_cache(
-            drop_entries=True
-        ),
+        download_service.after_nas_download,
     )
     app_state.state.downloader.on_downloaded = download_service.after_download
     app_state.state.downloader.on_outcome = (

@@ -15,6 +15,7 @@ from downtify.library import storage_probe
 from downtify.library.metadata import library_entry_for_file
 from downtify.library.nas_catalog import NAS_PREFIX, NasCatalog
 from downtify.library.storage_publish import media_relative_path, publish_smb
+from downtify.player.smb_media import nas_playback_cache
 from downtify.tagging.cover_art import extract_cover_art
 from downtify.tagging.lyrics import read_track_lyrics
 
@@ -58,7 +59,21 @@ def publish_download(
             candidate, password, sidecar, sidecar.relative_to(root).as_posix()
         )
     publish_smb(candidate, password, source, relative.as_posix())
-    return catalog.publish(relative.as_posix(), metadata)
+    stored = catalog.publish(relative.as_posix(), metadata)
+    if cover:
+        nas_playback_cache.put(
+            (tuple(sorted(candidate.items())), cover_relative), cover
+        )
+    if metadata.get('size', 0) <= nas_playback_cache.max_file_size:
+        try:
+            with source.open('rb') as audio:
+                cached = audio.read(nas_playback_cache.max_file_size + 1)
+            nas_playback_cache.put(
+                (tuple(sorted(candidate.items())), relative.as_posix()), cached
+            )
+        except OSError:
+            pass
+    return stored
 
 
 class NasDownloadDestination:
@@ -116,7 +131,7 @@ class NasDownloadDestination:
             filename,
             str(song.get('_music_video_id') or ''),
         )
-        self.on_publish()
+        self.on_publish(song, stored)
         shutil.rmtree(work)
         return stored
 

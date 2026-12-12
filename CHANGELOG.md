@@ -1,5 +1,10 @@
 # Crately changelog
 
+## 0.3.0-rc.3
+
+- Keep recently downloaded or played NAS audio and artwork in a bounded, short-lived memory cache.
+- Queue artist profile artwork after NAS downloads and show available album art while artist artwork is missing.
+
 ## 0.3.0-rc.2
 
 - Use the exact YouTube video when downloading a direct video link. Keep queued video downloads independent of other library bookkeeping.

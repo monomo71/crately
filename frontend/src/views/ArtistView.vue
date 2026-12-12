@@ -435,13 +435,12 @@ const artBannerUrl = ref('')
 const artLoaded = ref(false)
 
 // The round photo: the artist's saved one; without one, the display-only
-// photo from the backend's proxy (never saved), with what the page showed
-// before - a track's cover - behind it for an artist the proxy has none
-// for. `hasPhoto` below still means a *saved* photo.
+// track's cover if available. The remote proxy fills in when neither is available.
+// `hasPhoto` below still means a saved artist photo.
 const heroPhoto = computed(() => {
   const cover = artist.value?.cover || ''
   if (artPhotoUrl.value) return { cover: artPhotoUrl.value, fallback: '' }
-  if (!artLoaded.value || !artist.value?.name) {
+  if (cover || !artLoaded.value || !artist.value?.name) {
     return { cover, fallback: '' }
   }
   return {
@@ -451,13 +450,15 @@ const heroPhoto = computed(() => {
 })
 
 async function refreshArt() {
-  if (!artist.value?.name) {
-    artPhotoUrl.value = ''
-    artBannerUrl.value = ''
+  const name = artist.value?.name
+  artPhotoUrl.value = ''
+  artBannerUrl.value = ''
+  if (!name) {
     return
   }
   try {
-    const res = await API.getArtistArt(artist.value.name)
+    const res = await API.getArtistArt(name)
+    if (artist.value?.name !== name) return
     // The saved file keeps the same URL across re-saves (named after the
     // artist, see downtify/discovery/artist_profile.py), so a re-upload never changes
     // the <img> src on its own - its version, which does change, goes in.
@@ -470,10 +471,10 @@ async function refreshArt() {
       res.data?.banner_version
     )
   } catch {
-    artPhotoUrl.value = ''
-    artBannerUrl.value = ''
+    // The local cover or photo proxy can still provide artwork.
+  } finally {
+    if (artist.value?.name === name) artLoaded.value = true
   }
-  artLoaded.value = true
 }
 
 watch(

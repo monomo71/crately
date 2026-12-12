@@ -1,11 +1,15 @@
-"""HTTP playback over SMB with bounded reads and no on-disk media cache."""
+"""HTTP playback over SMB with bounded reads and a short-lived RAM cache."""
 
 from __future__ import annotations
 
 import errno
 import re
+from collections import OrderedDict
 from contextlib import contextmanager
+from io import BytesIO
 from os import SEEK_END
+from threading import BoundedSemaphore, Lock
+from time import monotonic
 
 import smbclient
 from anyio import CancelScope, to_thread
@@ -16,8 +20,56 @@ from starlette.types import Receive, Scope, Send
 from downtify.library.storage_probe import smb_connection
 from downtify.library.storage_publish import media_relative_path
 
-_CHUNK_SIZE = 256 * 1024
+_FIRST_CHUNK_SIZE = 128 * 1024
+_CHUNK_SIZE = 1024 * 1024
+_CACHE_READS = BoundedSemaphore(2)
 _SINGLE_RANGE = re.compile(r'bytes=(\d{0,20})-(\d{0,20})', re.IGNORECASE)
+
+
+class NasPlaybackCache:
+    """Hold only recently used media. The NAS remains the permanent store."""
+
+    max_file_size = 12 * 1024 * 1024
+    max_bytes = 48 * 1024 * 1024
+    lifetime = 300
+
+    def __init__(self):
+        self._lock = Lock()
+        self._files = OrderedDict()
+        self._bytes = 0
+
+    def _expire(self, now):
+        for key, (expires, data) in list(self._files.items()):
+            if expires <= now:
+                self._bytes -= len(data)
+                del self._files[key]
+
+    def get(self, key):
+        with self._lock:
+            self._expire(monotonic())
+            entry = self._files.get(key)
+            if entry is None:
+                return None
+            self._files.move_to_end(key)
+            return entry[1]
+
+    def put(self, key, data):
+        if not data or len(data) > min(self.max_file_size, self.max_bytes):
+            return
+        with self._lock:
+            now = monotonic()
+            self._expire(now)
+            old = self._files.pop(key, None)
+            if old:
+                self._bytes -= len(old[1])
+            while self._bytes + len(data) > self.max_bytes:
+                _, (_, evicted) = self._files.popitem(last=False)
+                self._bytes -= len(evicted)
+            self._files[key] = (now + self.lifetime, data)
+            self._bytes += len(data)
+
+
+nas_playback_cache = NasPlaybackCache()
 
 
 @contextmanager
@@ -60,10 +112,27 @@ class SmbMediaResponse(Response):
     ) -> None:
         super().__init__(media_type=media_type)
         self._media = _open_media(candidate, password, relative)
+        self._key = (tuple(sorted(candidate.items())), relative)
+
+    def cache_image(self, media, size):
+        if size <= 0 or size > nas_playback_cache.max_file_size:
+            return None
+        media.seek(0)
+        data = media.read(size)
+        if len(data) == size:
+            nas_playback_cache.put(self._key, data)
+            return data
+        return None
 
     async def __call__(
         self, scope: Scope, receive: Receive, send: Send
     ) -> None:
+        cached = nas_playback_cache.get(self._key)
+        if cached is not None:
+            await self._serve(
+                BytesIO(cached), len(cached), scope, receive, send, cached=True
+            )
+            return
         try:
             media, size = await to_thread.run_sync(self._media.__enter__)
         except ValueError:
@@ -75,6 +144,13 @@ class SmbMediaResponse(Response):
             return
 
         try:
+            if (
+                self.media_type.startswith('image/')
+                and scope['method'] != 'HEAD'
+            ):
+                image = await to_thread.run_sync(self.cache_image, media, size)
+                if image is not None:
+                    media = BytesIO(image)
             await self._serve(media, size, scope, receive, send)
         finally:
             # Release the session on client disconnect as well as normal EOF.
@@ -83,7 +159,7 @@ class SmbMediaResponse(Response):
                     self._media.__exit__, None, None, None
                 )
 
-    async def _serve(self, media, size, scope, receive, send):
+    async def _serve(self, media, size, scope, receive, send, *, cached=False):
         headers = {
             key: value
             for key, value in self.headers.items()
@@ -93,6 +169,8 @@ class SmbMediaResponse(Response):
             'Accept-Ranges': 'bytes',
             'Cache-Control': 'private, no-store',
         })
+        if self.media_type.startswith('image/'):
+            headers['Cache-Control'] = 'private, max-age=120'
         request = Headers(scope=scope)
         head = scope['method'] == 'HEAD'
         # Without a validator, an If-Range request must get the full file.
@@ -120,16 +198,35 @@ class SmbMediaResponse(Response):
             return
 
         async def chunks():
-            await to_thread.run_sync(media.seek, start)
-            remaining = length
-            while remaining:
-                data = await to_thread.run_sync(
-                    media.read, min(remaining, _CHUNK_SIZE)
-                )
-                if not data:
-                    raise OSError('NAS file ended during playback')
-                yield data
-                remaining -= len(data)
+            capture = (
+                not cached
+                and self.media_type.startswith('audio/')
+                and start == 0
+                and length == size
+                and size <= nas_playback_cache.max_file_size
+                and _CACHE_READS.acquire(blocking=False)
+            )
+            buffered = bytearray() if capture else None
+            try:
+                await to_thread.run_sync(media.seek, start)
+                remaining = length
+                chunk_size = _FIRST_CHUNK_SIZE
+                while remaining:
+                    data = await to_thread.run_sync(
+                        media.read, min(remaining, chunk_size)
+                    )
+                    if not data:
+                        raise OSError('NAS file ended during playback')
+                    if buffered is not None:
+                        buffered.extend(data)
+                    yield data
+                    remaining -= len(data)
+                    chunk_size = _CHUNK_SIZE
+                if buffered is not None:
+                    nas_playback_cache.put(self._key, bytes(buffered))
+            finally:
+                if capture:
+                    _CACHE_READS.release()
 
         await StreamingResponse(
             chunks(),

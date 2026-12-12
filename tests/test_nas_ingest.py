@@ -40,7 +40,7 @@ def test_nas_retry_preserves_stage_then_removes_it(tmp_path, monkeypatch):
 
     monkeypatch.setattr(nas_ingest, 'publish_smb', upload)
     destination = nas_ingest.NasDownloadDestination(
-        catalog, tmp_path / 'settings.json', lambda: None
+        catalog, tmp_path / 'settings.json', lambda *_: None
     )
     song = {'name': 'Track'}
     assert destination(downloader, song, None, None) == 'Album/Track.mp3'

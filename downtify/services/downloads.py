@@ -89,6 +89,11 @@ def after_download(song: dict[str, Any], filename: str) -> None:
     enrich_artist_after_download(song, filename)
 
 
+def after_nas_download(song: dict[str, Any], filename: str) -> None:
+    invalidate_library_paths_cache(drop_entries=True)
+    enrich_artist_after_download(song, filename)
+
+
 def record_download_provider(song: dict[str, Any], filename: str) -> None:
     """Store ``song['download_provider']`` for *filename*, and the slskd
     transfer it was copied from (``song['download_source']``), see
