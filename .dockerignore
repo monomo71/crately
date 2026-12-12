@@ -39,3 +39,5 @@ data/
 **/settings.json
 
 **/storage-candidate.json
+
+**/.storage-key

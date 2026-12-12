@@ -1,5 +1,9 @@
 # Crately changelog
 
+## 0.2.1
+
+- Store the NAS password encrypted when saving the storage location. Reuse it for future tests of the same share without exposing it in the browser.
+
 ## 0.2.0
 
 - Test and save an SMB share or a server folder as a proposed media location.

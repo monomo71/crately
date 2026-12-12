@@ -1,7 +1,7 @@
 export default {
   title: 'Storage',
   destination: 'Proposed media location',
-  hint: 'Test a folder or NAS share before moving your library. Crately saves the location details and uses the password only for this test.',
+  hint: 'Test a folder or NAS share before moving your library. Save the location to store its SMB password encrypted on the server.',
   folder: 'Folder visible to Crately',
   path: 'Folder path',
   server: 'NAS hostname or IPv4 address',
@@ -10,6 +10,7 @@ export default {
   test: 'Test connection',
   save: 'Test and save location',
   passed: 'Crately can read, write, rename and delete a test file here.',
+  passwordSaved: 'Saved password (leave blank to reuse)',
   saved: 'Location saved. Your library still uses its existing storage.',
   failed: 'The storage check could not be completed.',
   failedStep: 'Storage check failed. {step}',

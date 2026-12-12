@@ -31,6 +31,7 @@ MEDIA = {
 PRIVATE_NAMES = {
     'cookies.txt',
     '.auth_secret',
+    '.storage-key',
     'settings.json',
     'storage-candidate.json',
 }

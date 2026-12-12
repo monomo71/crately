@@ -521,7 +521,10 @@ async def get_storage_candidate(request: Request) -> dict[str, Any]:
     if state.settings_path is None:
         raise HTTPException(status_code=503, detail='Settings unavailable')
     path = state.settings_path.with_name(storage_probe.CONFIG_NAME)
-    return {'candidate': await asyncio.to_thread(storage_probe.read_candidate, path)}
+    candidate, has_password = await asyncio.to_thread(
+        storage_probe.read_candidate, path
+    )
+    return {'candidate': candidate, 'has_password': has_password}
 
 
 @router.post('/api/settings/storage')
@@ -534,18 +537,26 @@ async def test_storage_candidate(request: Request) -> dict[str, Any]:
     except ValueError as exc:
         return {'ok': False, 'code': str(exc)}
 
-    password = payload.get('password')
-    result = await asyncio.to_thread(
-        storage_probe.probe, candidate, password if isinstance(password, str) else '',
-    )
+    if state.settings_path is None:
+        raise HTTPException(status_code=503, detail='Settings unavailable')
+    path = state.settings_path.with_name(storage_probe.CONFIG_NAME)
+    raw_password = payload.get('password')
+    password = raw_password if isinstance(raw_password, str) else ''
+    if not password:
+        password = await asyncio.to_thread(
+            storage_probe.read_password, path, candidate
+        )
+
+    result = await asyncio.to_thread(storage_probe.probe, candidate, password)
     if result['ok'] and payload.get('save') is True:
-        if state.settings_path is None:
-            return {'ok': False, 'code': 'save'}
-        path = state.settings_path.with_name(storage_probe.CONFIG_NAME)
         try:
-            await asyncio.to_thread(storage_probe.save_candidate, path, candidate)
-        except OSError:
+            await asyncio.to_thread(
+                storage_probe.save_candidate, path, candidate, password
+            )
+        except (OSError, ValueError):
             return {'ok': False, 'code': 'save'}
+        result['candidate'] = candidate
+        result['has_password'] = candidate['kind'] == 'smb' and bool(password)
     return result
 
 

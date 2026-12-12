@@ -10,8 +10,10 @@ from pathlib import Path
 from uuid import uuid4
 
 import smbclient
+from cryptography.fernet import Fernet, InvalidToken
 
 CONFIG_NAME = 'storage-candidate.json'
+_KEY_NAME = '.storage-key'
 _MARKER_CONTENT = b'Crately storage test\n'
 
 
@@ -46,15 +48,67 @@ def candidate_from(payload):
     }
 
 
-def read_candidate(path: Path):
+def _read_record(path: Path) -> dict:
     try:
         # Keep the response limited to the public form fields.
-        return candidate_from(json.loads(path.read_text(encoding='utf-8')))
-    except (OSError, ValueError, AttributeError):
-        return None
+        record = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
 
 
-def save_candidate(path: Path, candidate):
+def _credential_cipher(path: Path, *, create: bool = False) -> Fernet:
+    key_path = path.with_name(_KEY_NAME)
+    if create and not key_path.exists():
+        with tempfile.NamedTemporaryFile(dir=path.parent) as handle:
+            handle.write(Fernet.generate_key())
+            handle.flush()
+            try:
+                # The key becomes visible only after it has been written.
+                os.link(handle.name, key_path)
+            except FileExistsError:
+                pass
+    return Fernet(key_path.read_bytes())
+
+
+def read_candidate(path: Path):
+    record = _read_record(path)
+    try:
+        candidate = candidate_from(record)
+    except ValueError:
+        return None, False
+    return candidate, bool(read_password(path, candidate, record=record))
+
+
+def read_password(path: Path, candidate, *, record=None) -> str:
+    if candidate['kind'] != 'smb':
+        return ''
+    if record is None:
+        record = _read_record(path)
+    encrypted = record.get('encrypted_password')
+    if not isinstance(encrypted, str):
+        return ''
+    try:
+        decoded = json.loads(
+            _credential_cipher(path).decrypt(encrypted.encode())
+        )
+        if decoded['destination'] == candidate:
+            return decoded['password']
+    except (OSError, ValueError, InvalidToken, KeyError, TypeError):
+        pass
+    return ''
+
+
+def save_candidate(path: Path, candidate, password: str = ''):
+    record = dict(candidate)
+    if candidate['kind'] == 'smb' and password:
+        payload = json.dumps({
+            'destination': candidate,
+            'password': password,
+        }).encode()
+        record['encrypted_password'] = (
+            _credential_cipher(path, create=True).encrypt(payload).decode()
+        )
     with tempfile.NamedTemporaryFile(
         mode='w',
         encoding='utf-8',
@@ -63,7 +117,7 @@ def save_candidate(path: Path, candidate):
     ) as handle:
         temp = Path(handle.name)
         try:
-            json.dump(candidate, handle)
+            json.dump(record, handle)
             handle.flush()
             os.replace(temp, path)
         finally:

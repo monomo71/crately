@@ -2,7 +2,7 @@ export default {
   storage: {
     title: 'Opslag',
     destination: 'Voorgestelde medialocatie',
-    hint: 'Test een map of NAS-share voordat je de bibliotheek verplaatst. Crately bewaart de locatiegegevens en gebruikt het wachtwoord alleen voor deze test.',
+    hint: 'Test een map of NAS-share voordat je de bibliotheek verplaatst. Bij bewaren slaat Crately het SMB-wachtwoord versleuteld op de server op.',
     folder: 'Map die Crately kan bereiken',
     path: 'Pad naar de map',
     server: 'Hostnaam of IPv4-adres van de NAS',
@@ -11,6 +11,7 @@ export default {
     test: 'Verbinding testen',
     save: 'Locatie testen en bewaren',
     passed: 'Crately kan hier een testbestand lezen, schrijven, hernoemen en verwijderen.',
+    passwordSaved: 'Wachtwoord bewaard (laat leeg om te hergebruiken)',
     saved: 'Locatie bewaard. Je bibliotheek gebruikt nog de huidige opslag.',
     failed: 'De opslagtest kon niet worden uitgevoerd.',
     failedStep: 'Opslagtest mislukt. {step}',

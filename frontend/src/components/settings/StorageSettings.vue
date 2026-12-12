@@ -26,6 +26,7 @@
               v-model="form.password"
               :label="t('auth.password')"
               type="password"
+              :placeholder="usesSavedPassword ? t('storage.passwordSaved') : ''"
               autocomplete="off"
             />
           </div>
@@ -47,7 +48,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import UiButton from '/src/components/ui/UiButton.vue'
 import UiInput from '/src/components/ui/UiInput.vue'
 import UiSelect from '/src/components/ui/UiSelect.vue'
@@ -64,11 +65,20 @@ const loading = ref(true)
 const busy = ref(false)
 const ok = ref(false)
 const message = ref('')
+const savedDestination = ref(null)
+const usesSavedPassword = computed(() =>
+  savedDestination.value && form.kind === 'smb' &&
+  ['kind', 'server', 'share', 'folder', 'username'].every(
+    (field) => form[field] === savedDestination.value[field]
+  )
+)
+
 
 onMounted(async () => {
   try {
     const { data } = await API.getStorageCandidate()
     if (data.candidate) Object.assign(form, data.candidate)
+    if (data.has_password) savedDestination.value = data.candidate
   } catch {
     message.value = t('storage.failed')
   } finally {
@@ -83,6 +93,10 @@ async function check(save) {
   try {
     const { data } = await API.testStorageCandidate({ ...form, save })
     ok.value = data.ok
+    if (data.ok && save) {
+      Object.assign(form, data.candidate)
+      savedDestination.value = data.has_password ? data.candidate : null
+    }
     message.value = data.ok
       ? t(save ? 'storage.saved' : 'storage.passed')
       : t('storage.failedStep', { step: t(`storage.steps.${data.code}`) })
