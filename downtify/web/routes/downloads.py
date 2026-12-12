@@ -56,27 +56,26 @@ from downtify.auth.storage_quota import (
     QuotaExceededError,
 )
 from downtify.downloads import music_video
-from downtify.downloads.naming import file_name_key
 from downtify.downloads.downloader import (
     NoAudioMatchError,
     TrackTooLongError,
 )
+from downtify.downloads.naming import file_name_key
 from downtify.library import csv_import as library_import
-from downtify.library.match import SONG_KEY
 from downtify.library.catalog import (
     resolve_library_file,
     resolve_library_video,
 )
+from downtify.library.match import SONG_KEY
 from downtify.monitor.core import (
     SOURCE_SPOTIFY,
     parse_playlist_url,
 )
-from downtify.services import access
+from downtify.services import access, playlist_sync, quota
 from downtify.services import activity as activity_service
 from downtify.services import batches as batch_jobs
 from downtify.services import downloads as download_service
 from downtify.services import library as library_service
-from downtify.services import playlist_sync, quota
 from downtify.services import state as app_state
 from downtify.services.state import state
 from downtify.sources import providers
@@ -590,6 +589,7 @@ def _split_owned(
             'match': how,
         })
     return wanted, owned
+
 
 def _album_track_key(track: dict[str, Any]) -> tuple[str, str, str, str]:
     artists = track.get('artists') or ['']

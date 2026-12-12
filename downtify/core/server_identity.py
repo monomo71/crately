@@ -145,7 +145,7 @@ class ServerIdentity:
                 parsed.scheme != 'https'
                 or not parsed.hostname
                 or parsed.username is not None
-                or parsed.path not in ('', '/')
+                or parsed.path not in {'', '/'}
                 or port == 0
             ):
                 raise ValueError(error)

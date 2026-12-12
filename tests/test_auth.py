@@ -1243,8 +1243,8 @@ def test_external_pairing_address(client):
 
     cleared = client.patch('/api/server', json={'external_url': ''})
     assert cleared.status_code == 200
-    assert cleared.json()['external_url'] == ''
-    assert ServerIdentity(core_paths.DATABASE_DIR).external_url == ''
+    assert not cleared.json()['external_url']
+    assert not ServerIdentity(core_paths.DATABASE_DIR).external_url
 
 
 def test_server_id_is_stable(tmp_path):
