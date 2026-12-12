@@ -23,4 +23,4 @@ Add `DOWNTIFY_PORT: "8000"` to the stack's existing `environment:` block and red
 
 The HTTPS address can also point to a Tailscale HTTPS endpoint. In that case the phone needs access to the relevant tailnet. Set `CRATELY_TRUSTED_PROXIES` to the immediate proxy address as seen by Crately (for example the Docker bridge gateway if it forwards a host-local tunnel). Use the actual IP or a dedicated proxy subnet. This allows forwarded HTTPS and client IP information to be trusted. Use a proxy configuration that forwards WebSockets and HTTP range requests and avoids caching authenticated media and API responses.
 
-Playback over 5G through a Cloudflare Tunnel was verified on 12 December 2026. New server downloads appeared immediately in the mobile app. The mobile platform was not recorded.
+Playback over 5G through a Cloudflare Tunnel was verified on Android on 12 December 2026. New server downloads appeared immediately in the mobile app.

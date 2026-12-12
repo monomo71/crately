@@ -14,8 +14,8 @@ Crately is a self-hosted music and music-video library for listening at home or 
 - [x] Crately web branding, independent version numbers and Dockge stack.
 - [x] Configurable HTTPS origin for mobile pairing QR codes.
 - [ ] Verify image download, updates, persistent storage and video downloads on Proxmox.
-- [x] Verify mobile playback over 5G via Cloudflare Tunnel. New server downloads also appeared immediately in the mobile app (reported on 12 December 2026).
-- [ ] Verify on both Android and iOS individually, and test Tailscale as a second option.
+- [x] Verify Android playback over 5G via Cloudflare Tunnel. New server downloads also appeared immediately in the mobile app (reported on 12 December 2026).
+- [ ] Verify iOS playback and test Tailscale as a second option.
 - [ ] Bring the web additions to the Android and iOS forks.
 
 ## 3. NAS storage
