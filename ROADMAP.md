@@ -18,10 +18,13 @@ Crately is a self-hosted music and music-video library for listening at home or 
 - [ ] Test Tailscale as a second option.
 - [ ] See the later mobile client phase for iOS verification and client development.
 
-## 3. NAS storage
+## 3. NAS storage and automatic imports
 
-- [ ] Move and verify the existing media tree on a NAS.
-- [ ] Add storage management in Settings and handle unavailable mounts.
+- [ ] Configure and test a primary media location in Settings. Start with SMB and paths already visible to Crately.
+- [ ] Move an existing media library to the new location and verify playback, including Android over 5G.
+- [ ] Watch an upload folder, organize completed transfers, enrich tags and artwork, and report files needing review.
+
+See the [storage and import design](docs/crately/storage-design.md).
 
 ## 4. Party queue
 
