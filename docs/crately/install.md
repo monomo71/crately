@@ -15,7 +15,7 @@
 1. Give the app an HTTPS hostname, for example `https://crately.warp9.nu`. Point your Cloudflare Tunnel at the Crately HTTP origin. For a tunnel running on the Docker host, the default origin is `http://127.0.0.1:8000`. From another container, use a reachable address or a shared Docker network.
 2. Keep the Crately login and pairing flow in place. Extra Cloudflare Access sign-in screens can intercept requests from native clients. Verify the app can reach the origin without such an interstitial.
 3. In Crately, open **Settings → Apps → Remote access**, enter the HTTPS address and save it. Create a new pairing QR. Existing pairings keep their original address until paired again.
-4. Scan the QR using **Pair** in the compatible Downtify mobile client. Turn off Wi-Fi and confirm playback and seeking on mobile data. Test with your Mac switched off.
+4. Scan the QR using **Pair** in the upstream [Downtify Android client](https://github.com/henriquesebastiao/downtify-android/releases/latest) or [iOS TestFlight beta](https://testflight.apple.com/join/Uej1Yta5). The mobile clients still use the Downtify name and pairing protocol. Turn off Wi-Fi and confirm playback and seeking on mobile data. Test with your Mac switched off.
 
 The HTTPS address can also point to a Tailscale HTTPS endpoint. In that case the phone needs access to the relevant tailnet. Set `CRATELY_TRUSTED_PROXIES` to the immediate proxy address as seen by Crately (for example the Docker bridge gateway if it forwards a host-local tunnel). Use the actual IP or a dedicated proxy subnet. This allows forwarded HTTPS and client IP information to be trusted. Use a proxy configuration that forwards WebSockets and HTTP range requests and avoids caching authenticated media and API responses.
 
