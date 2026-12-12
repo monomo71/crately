@@ -44,6 +44,27 @@ jobs:
           tags: |
             type=semver,pattern={{version}},value=${{ env.RELEASE_TAG }}
             type=raw,value=latest
+      - name: Build startup test image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: crately-startup-test:local
+      - name: Check that the release image starts
+        run: |
+          docker run --detach --name crately-startup-test crately-startup-test:local
+          trap 'docker logs crately-startup-test; docker rm -f crately-startup-test' EXIT
+          for attempt in {1..30}; do
+            if docker exec crately-startup-test ./healthcheck.sh; then
+              exit 0
+            fi
+            if [ "$(docker inspect --format '{{.State.Running}}' crately-startup-test)" != true ]; then
+              exit 1
+            fi
+            sleep 2
+          done
+          exit 1
       - uses: docker/build-push-action@v7
         with:
           context: .

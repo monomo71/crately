@@ -28,12 +28,12 @@ RUN npm run build
 FROM python:3.14-alpine
 
 LABEL maintainer="Henrique Sebastião <contato@henriquesebastiao.com>"
-LABEL version="0.1.0"
+LABEL version="0.1.1"
 LABEL description="Self-hosted music and video library"
 
 LABEL org.opencontainers.image.title="Crately" \
     org.opencontainers.image.description="Self-hosted music and video library." \
-    org.opencontainers.image.version="0.1.0" \
+    org.opencontainers.image.version="0.1.1" \
     org.opencontainers.image.authors="Henrique Sebastião <contato@henriquesebastiao.com>" \
     org.opencontainers.image.url="https://github.com/monomo71/crately" \
     org.opencontainers.image.source="https://github.com/monomo71/crately" \
@@ -84,6 +84,7 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 # Application files
 COPY --chmod=755 main.py entrypoint.sh healthcheck.sh ./
 COPY downtify ./downtify
+RUN python -c "from downtify.cli import run"
 
 COPY --from=frontend-builder /frontend/dist ./frontend/dist
 

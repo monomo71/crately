@@ -1,6 +1,6 @@
 #!make
 
-DOWNTIFY_VERSION := 0.1.0
+DOWNTIFY_VERSION := 0.1.1
 TARGET := henriquesebastiao/downtify
 
 all: build up
