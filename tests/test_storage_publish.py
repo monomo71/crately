@@ -96,3 +96,12 @@ def test_batch_uses_one_connection_and_does_not_reupload_identical_files(
         'xb'
     ) == 2
     assert (folder / 'Album' / 'a.mp3').read_bytes() == b'original'
+
+
+def test_speed_test_reads_back_disposable_file(share):
+    folder, _ = share
+    result = storage.measure_smb({}, '')
+    assert result['bytes'] == 16 * 1024 * 1024
+    assert result['read_bytes_per_second'] > 0
+    assert result['write_bytes_per_second'] > 0
+    assert list(folder.iterdir()) == []

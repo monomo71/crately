@@ -48,6 +48,19 @@
         </p>
       </form>
     </SettingRow>
+    <SettingRow v-if="active" :label="t('storage.speedTitle')" :description="t('storage.speedHint')" stacked>
+      <UiButton type="button" :loading="speedBusy" :disabled="speedBusy || copyBusy || copy.status === 'running'" @click="testSpeed">
+        {{ t('storage.speedTitle') }}
+      </UiButton>
+      <p v-if="speedError" class="mt-2 text-danger" role="status">{{ t('storage.speedFailed') }}</p>
+      <p v-if="speed" class="mt-2" role="status">
+        {{ t('storage.speedResult', {
+          connect: speed.connect_ms,
+          write: formatBytes(speed.write_bytes_per_second),
+          read: formatBytes(speed.read_bytes_per_second),
+        }) }}
+      </p>
+    </SettingRow>
     <SettingRow v-if="active" :label="t('storage.migrationTitle')" :description="t('storage.migrationHint')" stacked>
       <UiButton type="button" :loading="previewBusy" :disabled="busy || previewBusy" @click="loadPreview">
         {{ t('storage.migrationPreview') }}
@@ -60,7 +73,7 @@
       </div>
       <div v-if="preview?.audio || copy.status !== 'idle'" class="mt-3 space-y-2">
         <p>{{ t('storage.copyHint') }}</p>
-        <UiButton type="button" :disabled="previewBusy || copyBusy || copy.status === 'running'" @click="startCopy">
+        <UiButton type="button" :disabled="speedBusy || previewBusy || copyBusy || copy.status === 'running'" @click="startCopy">
           {{ t('storage.copyStart') }}
         </UiButton>
         <p v-if="copyError" class="text-danger" role="status">{{ t('storage.copyError') }}</p>
@@ -104,6 +117,9 @@ const loading = ref(true)
 const active = ref(false)
 const copy = ref({ status: 'idle' })
 const copyBusy = ref(false)
+const speedBusy = ref(false)
+const speedError = ref(false)
+const speed = ref(null)
 const copyError = ref(false)
 let copyTimer
 let disposed = false
@@ -191,6 +207,20 @@ async function startCopy() {
     copyError.value = true
   } finally {
     copyBusy.value = false
+  }
+}
+
+async function testSpeed() {
+  speedBusy.value = true
+  speedError.value = false
+  speed.value = null
+  try {
+    const { data } = await API.testStorageSpeed()
+    speed.value = data
+  } catch {
+    speedError.value = true
+  } finally {
+    speedBusy.value = false
   }
 }
 

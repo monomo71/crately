@@ -56,6 +56,7 @@ from downtify.library.nas_migration import MigrationCopy, preview_migration
 from downtify.library.paths_cache import (
     invalidate_library_paths_cache,
 )
+from downtify.library.storage_publish import measure_smb
 from downtify.metadata import musicbrainz
 from downtify.services import activity as activity_service
 from downtify.services import downloads as download_service
@@ -676,8 +677,50 @@ async def start_storage_migration_copy(request: Request) -> dict[str, Any]:
             storage_probe.read_password(config, candidate),
         )
 
-    await asyncio.to_thread(start)
+    if _storage_speed_lock.locked():
+        raise HTTPException(status_code=409, detail='Speed test is running')
+    async with _storage_speed_lock:
+        await asyncio.to_thread(start)
     return _migration_copy.progress()
+
+
+_storage_speed_lock = asyncio.Lock()
+
+
+@router.post('/api/settings/storage/speed-test')
+async def storage_speed_test(request: Request) -> dict[str, Any]:
+    if not deps.request_is_admin(request):
+        raise HTTPException(status_code=403, detail='Admin required')
+    if state.settings_path is None or state.nas_catalog is None:
+        raise HTTPException(status_code=503, detail='Settings unavailable')
+    if _storage_speed_lock.locked():
+        raise HTTPException(
+            status_code=409, detail='Speed test already running'
+        )
+    async with _storage_speed_lock:
+        if _migration_copy.progress()['status'] == 'running':
+            raise HTTPException(
+                status_code=409, detail='Migration copy is running'
+            )
+        candidate = await asyncio.to_thread(
+            state.nas_catalog.active_destination
+        )
+        if candidate is None:
+            raise HTTPException(
+                status_code=409, detail='Activate the NAS first'
+            )
+        config = state.settings_path.with_name(storage_probe.CONFIG_NAME)
+        try:
+            return await asyncio.to_thread(
+                lambda: measure_smb(
+                    candidate, storage_probe.read_password(config, candidate)
+                )
+            )
+        except Exception as exc:
+            logger.warning('SMB speed test failed ({})', type(exc).__name__)
+            raise HTTPException(
+                status_code=503, detail='SMB speed test failed'
+            ) from None
 
 
 @router.post('/api/deemix/test')

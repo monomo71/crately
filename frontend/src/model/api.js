@@ -1382,6 +1382,10 @@ function getStorageCandidate() {
   return API.get('/api/settings/storage')
 }
 
+function testStorageSpeed() {
+  return API.post('/api/settings/storage/speed-test', null, { timeout: 0 })
+}
+
 function previewStorageMigration() {
   return API.get('/api/settings/storage/migration-preview', { timeout: 0 })
 }
@@ -1688,6 +1692,7 @@ export default {
   suggestDirs,
   getStorageCandidate,
   setStorageActive,
+  testStorageSpeed,
   previewStorageMigration,
   getStorageMigrationCopy,
   startStorageMigrationCopy,

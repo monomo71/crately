@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import errno
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 from time import monotonic
 
 import smbclient
@@ -162,31 +163,60 @@ class MigrationCopy:
 
     def _copy_files(self, files, candidate, password):
         start = monotonic()
-        with smb_publisher(candidate, password) as publisher:
-            for relative, (source, _) in files.items():
-                with self._lock:
-                    self._progress['current'] = relative
-                try:
-                    size = source.stat().st_size
-                    uploaded = publisher.publish(source, relative)
-                except StorageConflict:
-                    self._issue(relative, 'conflicts')
-                except Exception:
-                    self._issue(relative, 'failed')
-                    break
-                else:
-                    with self._lock:
-                        self._progress['verified'] += 1
-                        self._progress['verified_bytes'] += size
-                        if uploaded:
-                            self._progress['uploaded_bytes'] += size
-                finally:
-                    with self._lock:
-                        self._progress['seconds'] = round(
-                            monotonic() - start, 1
-                        )
+        stop = Event()
+        items = list(files.items())
+        workers = min(4, len(items))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            jobs = [
+                pool.submit(
+                    self._copy_batch,
+                    items[index::workers],
+                    candidate,
+                    password,
+                    start,
+                    stop,
+                )
+                for index in range(workers)
+            ]
+            for job in jobs:
+                job.result()
         with self._lock:
             self._progress.pop('current', None)
+
+    def _copy_batch(self, items, candidate, password, start, stop):
+        try:
+            with smb_publisher(candidate, password) as publisher:
+                for relative, (source, _) in items:
+                    if stop.is_set():
+                        return
+                    if not self._copy_file(relative, source, publisher, start):
+                        stop.set()
+                        return
+        except Exception:
+            stop.set()
+            self._issue('', 'failed')
+
+    def _copy_file(self, relative, source, publisher, start):
+        with self._lock:
+            self._progress['current'] = relative
+        try:
+            size = source.stat().st_size
+            uploaded = publisher.publish(source, relative)
+        except StorageConflict:
+            self._issue(relative, 'conflicts')
+        except Exception:
+            self._issue(relative, 'failed')
+            return False
+        else:
+            with self._lock:
+                self._progress['verified'] += 1
+                self._progress['verified_bytes'] += size
+                if uploaded:
+                    self._progress['uploaded_bytes'] += size
+        finally:
+            with self._lock:
+                self._progress['seconds'] = round(monotonic() - start, 1)
+        return True
 
     def _issue(self, relative: str, kind: str) -> None:
         with self._lock:

@@ -1,5 +1,10 @@
 # Crately changelog
 
+## 0.3.0-rc.6
+
+- Measure SMB connection time and separate write and read-back speeds from Storage settings.
+- Verify and copy up to four files concurrently during NAS migration.
+
 ## 0.3.0-rc.5
 
 - Reuse the SMB connection and destination directory listings while migrating media. Verify existing copies without uploading them again.

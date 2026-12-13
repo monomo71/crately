@@ -5,7 +5,9 @@ from __future__ import annotations
 import errno
 import hashlib
 from contextlib import contextmanager, suppress
+from os import urandom
 from pathlib import Path, PurePosixPath
+from time import monotonic
 from uuid import uuid4
 
 import smbclient
@@ -117,3 +119,45 @@ class SmbPublisher:
             if owned:
                 with suppress(OSError):
                     smbclient.remove(temp, **self.options)
+
+
+def measure_smb(candidate: dict, password: str) -> dict:
+    """Measure separate write and read-back rates using a disposable 16 MiB file."""
+
+    chunk = urandom(_CHUNK_SIZE)
+    repeats = 16
+    expected = hashlib.sha256()
+    for _ in range(repeats):
+        expected.update(chunk)
+    start = monotonic()
+    with smb_connection(candidate, password) as (root, cache):
+        connection_seconds = monotonic() - start
+        path = root + '\\.crately-speed-test-' + uuid4().hex
+        options = {'connection_cache': cache}
+        created = False
+        try:
+            start = monotonic()
+            with smbclient.open_file(path, 'xb', **options) as remote:
+                created = True
+                for _ in range(repeats):
+                    remote.write(chunk)
+            write_seconds = monotonic() - start
+            start = monotonic()
+            with smbclient.open_file(path, 'rb', **options) as remote:
+                actual = _fingerprint(remote)
+            read_seconds = monotonic() - start
+            if actual != expected.digest():
+                raise OSError('SMB speed test verification failed')
+        finally:
+            if created:
+                smbclient.remove(path, **options)
+    return {
+        'bytes': len(chunk) * repeats,
+        'connect_ms': round(connection_seconds * 1000),
+        'write_bytes_per_second': round(
+            len(chunk) * repeats / max(write_seconds, 0.001)
+        ),
+        'read_bytes_per_second': round(
+            len(chunk) * repeats / max(read_seconds, 0.001)
+        ),
+    }
