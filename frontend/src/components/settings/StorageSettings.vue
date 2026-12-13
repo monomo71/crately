@@ -48,6 +48,7 @@
         </p>
       </form>
     </SettingRow>
+    <NasInboxSettings v-if="active" />
     <SettingRow v-if="active" :label="t('storage.speedTitle')" :description="t('storage.speedHint')" stacked>
       <UiButton type="button" :loading="speedBusy" :disabled="speedBusy || copyBusy || copy.status === 'running'" @click="testSpeed">
         {{ t('storage.speedTitle') }}
@@ -143,6 +144,7 @@ import { useI18n } from '/src/i18n'
 import { formatBytes } from '/src/lib/format'
 import API from '/src/model/api'
 import { useUi } from '/src/model/ui'
+import NasInboxSettings from './NasInboxSettings.vue'
 import SettingGroup from './SettingGroup.vue'
 import SettingRow from './SettingRow.vue'
 

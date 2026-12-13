@@ -6,6 +6,7 @@ import hashlib
 import json
 import shutil
 from copy import copy
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
@@ -29,6 +30,10 @@ def publish_download(
     staging: Path,
     filename: str,
     video_id: str = '',
+    *,
+    tags: dict | None = None,
+    artwork: tuple[bytes, str] | None = None,
+    publisher=None,
 ) -> str:
     """Verify all files before registering the download. Cleanup is the caller's."""
 
@@ -39,26 +44,29 @@ def publish_download(
         raise ValueError('Download did not produce an audio file in staging')
 
     catalog.bind_destination(candidate)
+    write = publisher or partial(publish_smb, candidate, password)
     metadata = library_entry_for_file(NAS_PREFIX + relative.as_posix(), source)
+    if tags:
+        metadata.update(tags)
     if video_id:
         metadata['_nas_video_id'] = video_id
     metadata['_nas_lyrics'] = read_track_lyrics(source)
-    cover, mime = extract_cover_art(source)
+    cover, mime = artwork or extract_cover_art(source)
+    if artwork:
+        metadata['has_cover'] = True
     if cover:
         cover_path = source.with_name(f'.{source.name}.cover')
         cover_path.write_bytes(cover)
         cover_relative = cover_path.relative_to(root).as_posix()
-        publish_smb(candidate, password, cover_path, cover_relative)
+        write(cover_path, cover_relative)
         metadata['_nas_cover'] = [cover_relative, mime or 'image/jpeg']
     for sidecar in source.parent.iterdir():
         if sidecar.suffix.lower() not in _SIDECAR_EXTENSIONS:
             continue
         if sidecar.is_symlink() or not sidecar.is_file():
             continue
-        publish_smb(
-            candidate, password, sidecar, sidecar.relative_to(root).as_posix()
-        )
-    publish_smb(candidate, password, source, relative.as_posix())
+        write(sidecar, sidecar.relative_to(root).as_posix())
+    write(source, relative.as_posix())
     stored = catalog.publish(relative.as_posix(), metadata)
     if cover:
         nas_playback_cache.put(

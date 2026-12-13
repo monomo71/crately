@@ -61,6 +61,7 @@ from downtify.metadata import musicbrainz
 from downtify.services import activity as activity_service
 from downtify.services import downloads as download_service
 from downtify.services import library as library_service
+from downtify.services import nas_inbox
 from downtify.services import settings as app_settings
 from downtify.services import state as app_state
 from downtify.services.state import state
@@ -732,6 +733,42 @@ async def storage_speed_test(request: Request) -> dict[str, Any]:
             raise HTTPException(
                 status_code=503, detail='SMB speed test failed'
             ) from None
+
+
+@router.get('/api/settings/storage/inbox')
+def get_storage_inbox(request: Request) -> dict[str, Any]:
+    if not deps.request_is_admin(request):
+        raise HTTPException(status_code=403, detail='Admin required')
+    if state.settings_path is None or state.nas_catalog is None:
+        raise HTTPException(status_code=503, detail='Settings unavailable')
+    return {'config': nas_inbox.config(), 'scan': nas_inbox.status()}
+
+
+@router.post('/api/settings/storage/inbox')
+async def save_storage_inbox(request: Request) -> dict[str, Any]:
+    if not deps.request_is_admin(request):
+        raise HTTPException(status_code=403, detail='Admin required')
+    if state.settings_path is None or state.nas_catalog is None:
+        raise HTTPException(status_code=503, detail='Settings unavailable')
+    if nas_inbox.status()['status'] == 'running':
+        raise HTTPException(status_code=409, detail='Upload scan is running')
+    payload = await deps.json_object(request)
+    try:
+        return await asyncio.to_thread(nas_inbox.save, payload)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post('/api/settings/storage/inbox/scan')
+async def scan_storage_inbox(request: Request) -> dict[str, Any]:
+    if not deps.request_is_admin(request):
+        raise HTTPException(status_code=403, detail='Admin required')
+    if state.settings_path is None or state.nas_catalog is None:
+        raise HTTPException(status_code=503, detail='Settings unavailable')
+    try:
+        return nas_inbox.start_scan(nas_inbox.config())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post('/api/deemix/test')

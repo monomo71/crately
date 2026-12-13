@@ -34,6 +34,7 @@ PRIVATE_NAMES = {
     '.storage-key',
     'settings.json',
     'storage-candidate.json',
+    'nas-inbox.json',
 }
 PRIVATE_ROOTS = {'data', 'docker', 'downloads'}
 

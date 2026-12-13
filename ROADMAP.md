@@ -31,7 +31,8 @@ Crately is a self-hosted music and music-video library for listening at home or 
   - [x] Test switched media in the web player and on Android over 5G (confirmed by the user).
   - [x] Add an administrator cleanup action for verified local audio and video originals.
   - [ ] Confirm cleanup and NAS-only playback on Proxmox and show storage location per track.
-- [ ] Watch an upload folder, organize completed transfers, enrich tags and artwork, and report files needing review.
+- [x] Add an SMB upload inbox with scheduled and manual scans, library naming, enrichment and verified source cleanup.
+- [ ] Verify NAS inbox imports on Proxmox, including a complete album and an interrupted upload.
 
 See the [storage and import design](docs/crately/storage-design.md).
 

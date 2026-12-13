@@ -116,7 +116,7 @@ from downtify.services import batches as batch_jobs
 from downtify.services import downloads as download_service
 from downtify.services import library as library_service
 from downtify.services import likes as like_service
-from downtify.services import ownership
+from downtify.services import nas_inbox, ownership
 from downtify.services import settings as app_settings
 from downtify.services import state as app_state
 from downtify.services import usage as usage_service
@@ -731,6 +731,7 @@ def build_app() -> FastAPI:
                 await download_service.restore_download_queue()
         except Exception:
             logger.exception('Download queue: could not restore')
+        app_state.spawn_task(nas_inbox.watch(), name='nas-inbox-scheduler')
         timings.log_ready()
 
         yield

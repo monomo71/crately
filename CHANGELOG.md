@@ -1,5 +1,10 @@
 # Crately changelog
 
+## 0.3.0-rc.14
+
+- Import audio from a separate NAS upload folder on demand or on a schedule. Apply the existing file naming settings, group tracks by album metadata, look for missing artwork and lyrics, and optionally queue music videos.
+- Remove imported source files after NAS verification. Retain active, unsupported and conflicting uploads and show scan results in Settings.
+
 ## 0.3.0-rc.13
 
 - Use Samba for seekable NAS audio, video and artwork playback in Docker. Fall back to the Python SMB reader if the native reader cannot open a file.

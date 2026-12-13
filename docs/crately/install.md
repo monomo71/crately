@@ -22,6 +22,12 @@ With NAS storage active, open **Settings → Downloads and files → Storage →
 
 Once web and Android playback have been tested, choose **Remove verified local media** in **Settings → Downloads and files → Storage → Move existing media** and confirm. Crately rechecks the NAS bytes and keeps the original whenever verification fails. The cleanup removes switched audio and linked clips only. Playlist files, standalone artwork, lyrics sidecars and application data stay in place.
 
+### Import an album or track from the NAS upload folder
+
+Create a separate subfolder on the active SMB share and enter its share-relative path in **Settings → Downloads and files → Storage → NAS upload folder**. Save an interval in minutes, or set it to **0** for manual runs with **Scan now**. For recently written files, the scan waits until the modification time is at least two minutes old and uses an SMB handle that excludes writers.
+
+Crately imports supported MP3, FLAC, M4A, Ogg and Opus audio without re-encoding and uses the existing naming template and folder preferences. Matching album tags group tracks in the library. Artwork and lyrics are best effort and use the enabled settings and providers. **Look for music videos** queues a separate clip lookup. Verified audio originals are removed from the inbox. Unsupported files or files needing review remain available there. Scan results are shown in Settings.
+
 ### Recover after changing the listening port
 
 Add `DOWNTIFY_PORT: "8000"` to the stack's existing `environment:` block and redeploy. Keep the port mapping pointing to container port 8000. For example, `192.168.178.51:18000:8000` means the Docker host listens on 18000 and forwards requests to Crately on 8000. The setting overrides an older port stored in the database directory. The image defaults to 8000 from version 0.1.2.

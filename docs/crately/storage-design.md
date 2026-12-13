@@ -1,6 +1,6 @@
 # Storage and automatic imports
 
-Crately 0.2.0 adds a destination connection test. Moving the library and automatically importing files are planned. [Existing folder sync](../features/external-library.md) already indexes tagged music and enriches it where possible. It leaves files in their original folders and is not a storage migration.
+Crately 0.2.0 adds a destination connection test. NAS migration and scheduled SMB audio imports are available in the 0.3.0 release candidates. [Existing folder sync](../features/external-library.md) already indexes tagged music and enriches it where possible. It leaves files in their original folders and is not a storage migration.
 
 ## 1. Set up storage in Settings
 

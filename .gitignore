@@ -348,5 +348,6 @@ cookies.txt
 settings.json
 
 storage-candidate.json
+nas-inbox.json
 
 .storage-key

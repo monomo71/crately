@@ -1382,6 +1382,18 @@ function getStorageCandidate() {
   return API.get('/api/settings/storage')
 }
 
+function getStorageInbox() {
+  return API.get('/api/settings/storage/inbox', { quiet: true })
+}
+
+function saveStorageInbox(config) {
+  return API.post('/api/settings/storage/inbox', config, { quiet: true })
+}
+
+function scanStorageInbox() {
+  return API.post('/api/settings/storage/inbox/scan', null, { quiet: true })
+}
+
 function testStorageSpeed() {
   return API.post('/api/settings/storage/speed-test', null, { timeout: 0 })
 }
@@ -1693,6 +1705,9 @@ export default {
   getStorageCandidate,
   setStorageActive,
   testStorageSpeed,
+  getStorageInbox,
+  saveStorageInbox,
+  scanStorageInbox,
   previewStorageMigration,
   getStorageMigrationCopy,
   startStorageMigrationCopy,
