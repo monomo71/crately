@@ -1,5 +1,9 @@
 # Crately changelog
 
+## 0.3.0-rc.11
+
+- Switch playback of existing tracks and their linked music videos to verified NAS copies while preserving track IDs, library references and local originals.
+
 ## 0.3.0-rc.10
 
 - Read NAS files back through Samba when verifying migration copies. Stream the full checksum and use the Python reader if Samba cannot read the file.

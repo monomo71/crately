@@ -161,10 +161,15 @@ def get_music_video(
         is not None
         and access.filter_paths_for_request([file], request)
     ):
+        crop = (
+            state.music_videos.crop(file)
+            if state.music_videos is not None
+            else ''
+        )
         return {
             'video': remote,
             'url': '/api/music-video/file?' + urlencode({'file': file}),
-            'crop': None,
+            'crop': music_video.parse_crop(crop),
         }
     store = state.music_videos
     ctx = app_state.library_context()

@@ -151,16 +151,16 @@ def serve_media(file_path: str, request: Request) -> Response:
     left in place under the slskd folder (``slskd/...``) and extra
     library folders (``ext/<id>/...``).
     """
+    if access.filter_paths_for_request([file_path], request):
+        remote = nas_media_response(
+            file_path,
+            media_type=mimetypes.guess_type(file_path)[0]
+            or 'application/octet-stream',
+        )
+        if remote is not None:
+            return remote
     full = read_library_file(file_path)
     if full is None:
-        if access.filter_paths_for_request([file_path], request):
-            remote = nas_media_response(
-                file_path,
-                media_type=mimetypes.guess_type(file_path)[0]
-                or 'application/octet-stream',
-            )
-            if remote is not None:
-                return remote
         raise HTTPException(status_code=404, detail='File not found')
     return FileResponse(
         full,

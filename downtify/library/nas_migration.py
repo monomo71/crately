@@ -28,7 +28,10 @@ _FOLDER_ART = {'cover', 'folder', 'front'}
 
 
 def migration_files(
-    ctx: LibraryContext, videos: dict[str, str]
+    ctx: LibraryContext,
+    videos: dict[str, str],
+    *,
+    tracks: list[tuple[str, str, str | None]] | None = None,
 ) -> dict[str, tuple[Path, str]]:
     """Enumerate local audio, linked clips and adjacent artwork and lyrics."""
 
@@ -36,9 +39,9 @@ def migration_files(
     files: dict[str, tuple[Path, str]] = {}
     folders: dict[Path, set[str]] = {}
 
-    def add(path: Path, kind: str) -> None:
+    def add(path: Path, kind: str) -> str | None:
         if path.is_symlink() or not path.is_file():
-            return
+            return None
         resolved = path.resolve()
         if (
             resolved.is_relative_to(root)
@@ -47,7 +50,10 @@ def migration_files(
             relative = media_relative_path(
                 resolved.relative_to(root).as_posix()
             )
-            files.setdefault(relative.as_posix(), (resolved, kind))
+            name = relative.as_posix()
+            files.setdefault(name, (resolved, kind))
+            return name
+        return None
 
     for track, physical in list_library_path_pairs(ctx):
         path = Path(physical)
@@ -55,12 +61,17 @@ def migration_files(
             continue
         if not path.is_relative_to(root) or not path.is_file():
             continue
-        add(path, 'audio')
+        audio = add(path, 'audio')
+        if audio is None:
+            continue
         folders.setdefault(path.parent, set()).add(path.stem.casefold())
+        video_relative = None
         if track in videos:
             video = resolve_library_video(videos[track], ctx)
             if video:
-                add(video, 'video')
+                video_relative = add(video, 'video')
+        if tracks is not None:
+            tracks.append((track, audio, video_relative))
 
     for folder, stems in folders.items():
         for path in folder.iterdir():
@@ -113,6 +124,17 @@ def _occupied_paths(files, candidate, password) -> int:
     return occupied
 
 
+def _source_signature(path: Path):
+    info = path.stat()
+    return (
+        info.st_dev,
+        info.st_ino,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ctime_ns,
+    )
+
+
 class MigrationCopy:
     """Track one verified copy pass. Repeating it safely verifies existing copies."""
 
@@ -132,13 +154,14 @@ class MigrationCopy:
                 progress['seconds'] = round(monotonic() - self._started, 1)
             return progress
 
-    def start(self, ctx, videos, candidate, password) -> bool:
+    def start(self, ctx, videos, candidate, password, *, switch=False) -> bool:
         with self._lock:
             if self._progress['status'] == 'running':
                 return False
             self._started = monotonic()
             self._progress = {
                 'status': 'running',
+                **({'switched': 0} if switch else {}),
                 'total': 0,
                 'verified': 0,
                 'verified_bytes': 0,
@@ -150,20 +173,43 @@ class MigrationCopy:
             }
             worker = Thread(
                 target=self._run,
-                args=(ctx, videos, candidate, password),
+                args=(ctx, videos, candidate, password, switch),
                 daemon=True,
                 name='crately-nas-migration',
             )
             worker.start()
         return True
 
-    def _run(self, ctx, videos, candidate, password) -> None:
+    def _run(self, ctx, videos, candidate, password, switch) -> None:
         try:
-            files = migration_files(ctx, videos)
+            tracks = []
+            files = (
+                migration_files(ctx, videos, tracks=tracks)
+                if switch
+                else migration_files(ctx, videos)
+            )
+            signatures = (
+                {
+                    name: _source_signature(path)
+                    for name, (path, _) in files.items()
+                }
+                if switch
+                else {}
+            )
             with self._lock:
                 self._progress['total'] = len(files)
             if files:
                 self._copy_files(files, candidate, password)
+            result = self.progress()
+            if (
+                switch
+                and tracks
+                and result['verified'] == len(files)
+                and not result['failed']
+            ):
+                self._switch_verified(
+                    ctx, tracks, files, signatures, candidate
+                )
         except Exception:
             self._issue('', 'failed')
         finally:
@@ -172,6 +218,21 @@ class MigrationCopy:
                     monotonic() - self._started, 1
                 )
                 self._progress['status'] = 'done'
+
+    def _switch_verified(self, ctx, tracks, files, signatures, candidate):
+        for name, (source, _) in files.items():
+            if _source_signature(source) != signatures[name]:
+                self._issue(name, 'failed')
+                return
+        if (
+            ctx.nas_catalog is None
+            or ctx.nas_catalog.destination() != candidate
+        ):
+            self._issue('', 'failed')
+            return
+        ctx.nas_catalog.switch_migrated(tracks)
+        with self._lock:
+            self._progress['switched'] = len(tracks)
 
     def _copy_files(self, files, candidate, password):
         stop = Event()

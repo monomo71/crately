@@ -26,8 +26,10 @@ Crately is a self-hosted music and music-video library for listening at home or 
 - [ ] Verify playback of NAS tracks on Android over 5G.
 - [ ] Move the existing Docker library to the NAS from Settings.
   - [x] Implement the read-only preview of managed local media and occupied NAS paths.
-  - [x] Add a testable background copy pass with verification and conflict reporting.
-  - [ ] Switch existing library references to verified NAS media, show the storage location per track, and remove verified originals.
+  - [x] Add a testable background copy pass with verification and conflict reporting. The Proxmox test on 13 December 2026 verified 367 of 367 files (4.1 GB), uploaded 3.7 GB, and reported no conflicts or errors at 51.9 MB/s effective throughput.
+  - [x] Add an explicit verified playback switch that preserves existing track IDs and local originals.
+  - [ ] Test switched tracks and videos in the web player and switched tracks on Android.
+  - [ ] Show the storage location per track and remove verified local originals once playback is confirmed.
 - [ ] Watch an upload folder, organize completed transfers, enrich tags and artwork, and report files needing review.
 
 See the [storage and import design](docs/crately/storage-design.md).

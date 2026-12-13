@@ -9,6 +9,7 @@ from typing import Any, Optional
 
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StaticHTTPException
 
 from downtify.core import paths
@@ -33,29 +34,35 @@ def nas_media_response(
     catalog = state.nas_catalog
     if catalog is None or state.settings_path is None:
         return None
-    entry = catalog.entry(stored)
-    if entry is None:
-        return None
     if stored in app_state.library_context().hidden_files:
+        return None
+    if video:
+        relative = catalog.video(stored)
+    elif cover or stored.startswith(NAS_PREFIX):
+        entry = catalog.entry(stored)
+        if entry is None:
+            return None
+        if cover:
+            image = entry.get('_nas_cover')
+            if not image:
+                return None
+            relative, media_type = image
+        else:
+            relative = stored.removeprefix(NAS_PREFIX)
+    else:
+        relative = catalog.migrated_audio(stored)
+    if relative is None:
         return None
     candidate = catalog.destination()
     if candidate is None:
         return None
-    relative = (
-        catalog.video(stored) if video else stored.removeprefix(NAS_PREFIX)
-    )
-    if cover:
-        image = entry.get('_nas_cover')
-        if not image:
-            return None
-        relative, media_type = image
-    if relative is None:
-        return None
     config_path = state.settings_path.with_name(storage_probe.CONFIG_NAME)
     password = storage_probe.read_password(config_path, candidate)
-    return SmbMediaResponse(
+    response = SmbMediaResponse(
         candidate, password, relative, media_type=media_type
     )
+    response.headers['X-Crately-Storage'] = 'nas'
+    return response
 
 
 def read_library_file(stored: str) -> Optional[Path]:
@@ -83,6 +90,15 @@ class LibraryAudioFiles(StaticFiles):
             or str(candidate) in ctx.hidden_resolved
         ):
             raise StaticHTTPException(status_code=404)
+        if scope['method'] in {'GET', 'HEAD'}:
+            remote = await run_in_threadpool(
+                nas_media_response,
+                path,
+                media_type=mimetypes.guess_type(path)[0]
+                or 'application/octet-stream',
+            )
+            if remote is not None:
+                return remote
         try:
             return await super().get_response(path, scope)
         except StaticHTTPException as exc:

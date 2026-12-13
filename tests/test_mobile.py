@@ -12,7 +12,9 @@ import shutil
 import stat
 import subprocess
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +38,7 @@ from downtify.library.sync import (
     grouping_keys,
     split_artists,
 )
+from downtify.player import smb_media
 from downtify.player.transcode import (
     FORMATS,
     Transcoder,
@@ -533,6 +536,7 @@ def app_dirs(tmp_path, monkeypatch):
         'likes',
         'discover',
         'metadata_cache',
+        'nas_catalog',
         'track_index',
         'playlist_catalog',
     ):
@@ -1285,3 +1289,42 @@ def test_edit_metadata_by_device_and_batch_results(client, app_dirs):
     assert result.json()['results'][0]['ok'] is True
     assert result.json()['results'][1]['status'] == 404
     assert read_audio_metadata(path)['album'] == 'Edited album'
+
+
+@_needs_ffmpeg
+def test_migrated_track_keeps_urls_and_streams_from_nas(
+    client, app_dirs, monkeypatch
+):
+    downloads, _data = app_dirs
+    key = 'Portishead - Roads.mp3'
+    source = _make_mp3(downloads / key)
+    video = downloads / 'Roads-video.mp4'
+    video.write_bytes(b'local clip')
+    track_id = _library(client)['tracks'][0]['id']
+    catalog = app_state.state.nas_catalog
+    candidate = {'kind': 'smb', 'server': 'nas', 'share': 'Music'}
+    catalog.set_active(candidate)
+    catalog.switch_migrated([(key, key, video.name)])
+    reads = []
+
+    @contextmanager
+    def open_media(config, _password, path):
+        assert config == candidate
+        data = b'nas clip' if path == video.name else b'nas audio'
+        reads.append(path)
+        with BytesIO(data) as stream:
+            yield stream, len(data)
+
+    monkeypatch.setattr(smb_media, '_open_media', open_media)
+    assert _library(client)['tracks'][0]['id'] == track_id
+    for url in (f'/downloads/{key}', f'/api/v1/tracks/{track_id}/stream'):
+        result = client.get(url, headers={'Range': 'bytes=0-2'})
+        assert result.status_code == 206
+        assert result.content == b'nas'
+        assert result.headers['X-Crately-Storage'] == 'nas'
+    clip = client.get('/api/music-video/file', params={'file': key})
+    assert clip.content == b'nas clip'
+    assert clip.headers['X-Crately-Storage'] == 'nas'
+    assert reads == [key, key, video.name]
+    assert source.is_file()
+    assert video.read_bytes() == b'local clip'

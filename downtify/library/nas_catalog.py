@@ -38,6 +38,40 @@ class NasCatalog:
                 )
             """)
 
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS nas_migrated (
+                    file TEXT PRIMARY KEY,
+                    audio TEXT NOT NULL,
+                    video TEXT
+                )
+            """)
+
+    def switch_migrated(
+        self, tracks: list[tuple[str, str, str | None]]
+    ) -> None:
+        """Switch verified media as one unit without changing library keys."""
+        rows = [
+            (
+                key,
+                media_relative_path(audio).as_posix(),
+                media_relative_path(video).as_posix() if video else None,
+            )
+            for key, audio, video in tracks
+        ]
+        with self._connect() as db, db:
+            db.executemany(
+                """INSERT INTO nas_migrated VALUES (?, ?, ?)
+                   ON CONFLICT (file) DO UPDATE SET audio = excluded.audio, video = excluded.video""",
+                rows,
+            )
+
+    def migrated_audio(self, key: str) -> str | None:
+        with self._connect() as db:
+            row = db.execute(
+                'SELECT audio FROM nas_migrated WHERE file = ?', (key,)
+            ).fetchone()
+        return row[0] if row else None
+
     def _connect(self):
         return closing(sqlite3.connect(self._path, timeout=10))
 
@@ -129,10 +163,9 @@ class NasCatalog:
         return bool(result.rowcount)
 
     def video(self, key: str) -> str | None:
-        if not key.startswith(NAS_PREFIX):
-            return None
+        table = 'nas_tracks' if key.startswith(NAS_PREFIX) else 'nas_migrated'
         with self._connect() as db:
             row = db.execute(
-                'SELECT video FROM nas_tracks WHERE file = ?', (key,)
+                f'SELECT video FROM {table} WHERE file = ?', (key,)
             ).fetchone()
         return row[0] if row else None

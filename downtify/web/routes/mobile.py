@@ -766,19 +766,14 @@ async def stream(
     """
 
     row = await asyncio.to_thread(_visible_track_row, track_id, request)
-    full = await asyncio.to_thread(
-        resolve_library_file, row['file'], app_state.library_context()
-    )
+    stored_path = Path(row['file'])
     fmt = fmt.lower()
-    if full is None:
-        stored_path = Path(row['file'])
-        remote = await asyncio.to_thread(
-            nas_media_response,
-            row['file'],
-            media_type=audio_media_type(stored_path),
-        )
-        if remote is None:
-            raise HTTPException(status_code=404, detail='File not found')
+    remote = await asyncio.to_thread(
+        nas_media_response,
+        row['file'],
+        media_type=audio_media_type(stored_path),
+    )
+    if remote is not None:
         if fmt != 'original' and fmt not in FORMATS:
             raise HTTPException(status_code=400, detail='Unknown format')
         if fmt != 'original':
@@ -788,6 +783,11 @@ async def stream(
                 row, stored_path.suffix
             )
         return remote
+    full = await asyncio.to_thread(
+        resolve_library_file, row['file'], app_state.library_context()
+    )
+    if full is None:
+        raise HTTPException(status_code=404, detail='File not found')
     headers = {'Cache-Control': _PRIVATE_CACHE}
     if fmt != 'original':
         transcoder = app_state.state.transcoder

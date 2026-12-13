@@ -656,7 +656,10 @@ def storage_migration_status(request: Request) -> dict[str, Any]:
 
 
 @router.post('/api/settings/storage/migration-copy')
-async def start_storage_migration_copy(request: Request) -> dict[str, Any]:
+async def start_storage_migration_copy(
+    request: Request,
+    switch: bool = Query(False),
+) -> dict[str, Any]:
     if not deps.request_is_admin(request):
         raise HTTPException(status_code=403, detail='Admin required')
     if state.settings_path is None or state.nas_catalog is None:
@@ -675,6 +678,7 @@ async def start_storage_migration_copy(request: Request) -> dict[str, Any]:
             videos,
             candidate,
             storage_probe.read_password(config, candidate),
+            switch=switch,
         )
 
     if _storage_speed_lock.locked():

@@ -16,7 +16,7 @@ In **Settings → Downloads and files → Storage**, save your SMB location and 
 
 ### Test copying the existing library to a NAS
 
-With NAS storage active, open **Settings → Downloads and files → Storage → Move existing media**. Preview the move, then select **Copy and verify on the NAS**. You can reopen Settings to check progress. If a NAS path contains different bytes, Crately reports a conflict and leaves both files intact. After an interruption, running the copy again verifies identical files that are already present. This test release keeps existing playback pointing at the local files so you can verify the copy on the share first.
+With NAS storage active, open **Settings → Downloads and files → Storage → Move existing media**. Preview the move, then select **Copy and verify on the NAS**. You can reopen Settings to check progress. If a NAS path contains different bytes, Crately reports a conflict and leaves both files intact. After an interruption, running the copy again verifies identical files that are already present. Choose **Verify and switch playback to the NAS** to verify the whole set again and switch existing playback. Track IDs and links stay the same. Keep the local originals in place while you test the web and Android players.
 
 ### Recover after changing the listening port
 

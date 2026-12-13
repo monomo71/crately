@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 from downtify.library import nas_migration
 from downtify.library.catalog import LibraryContext
+from downtify.library.nas_catalog import NasCatalog
 
 
 def test_preview_only_counts_managed_media_and_checks_occupied_paths(
@@ -115,3 +116,56 @@ def test_copy_pass_preserves_originals_and_reports_destination_conflicts(
     assert first.read_bytes() == destination['a.mp3']
     assert second.read_bytes() == b'local two'
     assert destination['b.mp3'] == b'different file'
+
+
+def test_switch_only_commits_if_every_copy_is_verified(tmp_path, monkeypatch):
+    source = tmp_path / 'Song.mp3'
+    source.write_bytes(b'local audio')
+    catalog = NasCatalog(tmp_path / 'nas.db')
+    candidate = {'kind': 'smb'}
+    catalog.set_active(candidate)
+    ctx = LibraryContext(tmp_path, nas_catalog=catalog)
+    monkeypatch.setattr(
+        nas_migration,
+        'list_library_path_pairs',
+        lambda _: [
+            (source.name, str(source)),
+        ],
+    )
+    outcome = 'conflict'
+
+    def publish(source, relative, *, progress):
+        assert relative == source.name
+        if outcome == 'conflict':
+            raise nas_migration.StorageConflict(relative)
+        return False
+
+    monkeypatch.setattr(
+        nas_migration,
+        'smb_publisher',
+        lambda *_, **__: nullcontext(SimpleNamespace(publish=publish)),
+    )
+    original_thread = nas_migration.Thread
+    workers = []
+
+    def thread(**kwargs):
+        worker = original_thread(**kwargs)
+        workers.append(worker)
+        return worker
+
+    monkeypatch.setattr(nas_migration, 'Thread', thread)
+    move = nas_migration.MigrationCopy()
+    assert move.start(ctx, {}, candidate, '', switch=True)
+    workers[-1].join(timeout=2)
+    assert move.progress()['conflicts'] == 1
+    assert catalog.migrated_audio(source.name) is None
+
+    outcome = 'verified'
+    assert move.start(ctx, {}, candidate, '', switch=True)
+    workers[-1].join(timeout=2)
+    assert move.progress()['switched'] == 1
+    assert (
+        NasCatalog(tmp_path / 'nas.db').migrated_audio(source.name)
+        == source.name
+    )
+    assert source.read_bytes() == b'local audio'

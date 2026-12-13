@@ -78,9 +78,16 @@
       </div>
       <div v-if="preview?.audio || copy.status !== 'idle'" class="mt-3 space-y-2">
         <p>{{ t('storage.copyHint') }}</p>
-        <UiButton type="button" :disabled="speedBusy || previewBusy || copyBusy || copy.status === 'running'" @click="startCopy">
+        <UiButton type="button" :disabled="speedBusy || previewBusy || copyBusy || copy.status === 'running'" @click="startCopy(false)">
           {{ t('storage.copyStart') }}
         </UiButton>
+        <UiButton type="button" class="ml-2" :disabled="speedBusy || previewBusy || copyBusy || copy.status === 'running'" @click="startCopy(true)">
+          {{ t('storage.switchPlayback') }}
+        </UiButton>
+        <p class="text-sm">{{ t('storage.switchPlaybackHint') }}</p>
+        <p v-if="copy.status === 'done' && copy.switched" role="status">
+          {{ t('storage.switchPlaybackDone', { count: copy.switched }) }}
+        </p>
         <p v-if="copyError" class="text-danger" role="status">{{ t('storage.copyError') }}</p>
         <p v-if="copy.status !== 'idle'" role="status">
           {{ t(copy.status === 'running' ? 'storage.copyRunning' : 'storage.copyFinished', copy) }}
@@ -214,12 +221,12 @@ async function refreshCopy() {
   }
 }
 
-async function startCopy() {
+async function startCopy(switchPlayback) {
   copyBusy.value = true
   copyError.value = false
   clearTimeout(copyTimer)
   try {
-    const { data } = await API.startStorageMigrationCopy()
+    const { data } = await API.startStorageMigrationCopy(switchPlayback)
     copy.value = data
     if (data.status === 'running') void refreshCopy()
   } catch {

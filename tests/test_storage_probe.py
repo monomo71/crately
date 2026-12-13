@@ -108,6 +108,7 @@ async def test_storage_endpoint_reuses_password_without_returning_it(
     tmp_path, monkeypatch
 ):
     request = Mock()
+    monkeypatch.setattr(settings.state, 'nas_catalog', None)
     monkeypatch.setattr(settings.deps, 'request_is_admin', lambda _: True)
     monkeypatch.setattr(
         settings.state, 'settings_path', tmp_path / 'settings.json'
