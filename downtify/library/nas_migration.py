@@ -119,15 +119,24 @@ class MigrationCopy:
     def __init__(self) -> None:
         self._lock = Lock()
         self._progress = {'status': 'idle'}
+        self._active: dict[str, dict] = {}
+        self._started = 0.0
 
     def progress(self) -> dict:
         with self._lock:
-            return dict(self._progress)
+            progress = dict(self._progress)
+            if progress['status'] == 'running':
+                progress['active'] = [
+                    dict(item) for item in self._active.values()
+                ]
+                progress['seconds'] = round(monotonic() - self._started, 1)
+            return progress
 
     def start(self, ctx, videos, candidate, password) -> bool:
         with self._lock:
             if self._progress['status'] == 'running':
                 return False
+            self._started = monotonic()
             self._progress = {
                 'status': 'running',
                 'total': 0,
@@ -159,10 +168,12 @@ class MigrationCopy:
             self._issue('', 'failed')
         finally:
             with self._lock:
+                self._progress['seconds'] = round(
+                    monotonic() - self._started, 1
+                )
                 self._progress['status'] = 'done'
 
     def _copy_files(self, files, candidate, password):
-        start = monotonic()
         stop = Event()
         items = list(files.items())
         workers = min(4, len(items))
@@ -173,35 +184,44 @@ class MigrationCopy:
                     items[index::workers],
                     candidate,
                     password,
-                    start,
                     stop,
                 )
                 for index in range(workers)
             ]
             for job in jobs:
                 job.result()
-        with self._lock:
-            self._progress.pop('current', None)
 
-    def _copy_batch(self, items, candidate, password, start, stop):
+    def _copy_batch(self, items, candidate, password, stop):
         try:
             with smb_publisher(candidate, password) as publisher:
                 for relative, (source, _) in items:
                     if stop.is_set():
                         return
-                    if not self._copy_file(relative, source, publisher, start):
+                    if not self._copy_file(relative, source, publisher):
                         stop.set()
                         return
         except Exception:
             stop.set()
             self._issue('', 'failed')
 
-    def _copy_file(self, relative, source, publisher, start):
-        with self._lock:
-            self._progress['current'] = relative
+    def _copy_file(self, relative, source, publisher):
+        def progress(phase, bytes_processed):
+            with self._lock:
+                item = self._active[relative]
+                if item['phase'] != phase:
+                    item.update(phase=phase, bytes=0)
+                item['bytes'] += bytes_processed
+
         try:
             size = source.stat().st_size
-            uploaded = publisher.publish(source, relative)
+            with self._lock:
+                self._active[relative] = {
+                    'path': relative,
+                    'phase': 'prepare',
+                    'bytes': 0,
+                    'size': size,
+                }
+            uploaded = publisher.publish(source, relative, progress=progress)
         except StorageConflict:
             self._issue(relative, 'conflicts')
         except Exception:
@@ -215,7 +235,7 @@ class MigrationCopy:
                     self._progress['uploaded_bytes'] += size
         finally:
             with self._lock:
-                self._progress['seconds'] = round(monotonic() - start, 1)
+                self._active.pop(relative, None)
         return True
 
     def _issue(self, relative: str, kind: str) -> None:

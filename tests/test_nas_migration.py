@@ -70,7 +70,9 @@ def test_copy_pass_preserves_originals_and_reports_destination_conflicts(
     )
     destination = {'b.mp3': b'different file'}
 
-    def publish(source, relative):
+    def publish(source, relative, *, progress):
+        progress('compare', 0)
+        progress('compare', source.stat().st_size)
         data = source.read_bytes()
         if relative in destination and destination[relative] != data:
             raise nas_migration.StorageConflict(relative)

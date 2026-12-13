@@ -17,16 +17,22 @@ from downtify.library.storage_probe import smb_connection
 _CHUNK_SIZE = 1024 * 1024
 
 
+def _ignore_progress(_phase: str, _bytes: int) -> None:
+    pass
+
+
 class StorageConflict(FileExistsError):
     """The destination already contains different bytes."""
 
 
-def _fingerprint(stream, copy_to=None):
+def _fingerprint(stream, copy_to=None, *, phase='', progress=_ignore_progress):
     digest = hashlib.sha256()
     while data := stream.read(_CHUNK_SIZE):
         if copy_to is not None:
             copy_to.write(data)
         digest.update(data)
+        if phase:
+            progress(phase, len(data))
     return digest.digest()
 
 
@@ -73,13 +79,18 @@ class SmbPublisher:
                     )
         return self.folders[folder]
 
-    def _matches(self, source, target, relative):
+    def _matches(self, source, target, relative, progress):
+        progress('compare', 0)
         with smbclient.open_file(target, 'rb', **self.options) as existing:
             with source.open('rb') as local:
-                if _fingerprint(existing) != _fingerprint(local):
+                if _fingerprint(
+                    existing, phase='compare', progress=progress
+                ) != _fingerprint(local):
                     raise StorageConflict(relative)
 
-    def publish(self, source: Path, relative: str) -> bool:
+    def publish(
+        self, source: Path, relative: str, *, progress=_ignore_progress
+    ) -> bool:
         """Return whether a file was uploaded. Existing identical files are read once."""
 
         rel = media_relative_path(relative)
@@ -89,30 +100,41 @@ class SmbPublisher:
         name = rel.name.casefold()
         if name in known:
             try:
-                self._matches(source, target, relative)
+                self._matches(source, target, relative, progress)
                 return False
             except OSError as exc:
                 if exc.errno != errno.ENOENT:
                     raise
                 known.discard(name)
 
+        progress('upload', 0)
         temp = folder + '\\.crately-upload-' + uuid4().hex
         owned = False
         try:
             with source.open('rb') as local:
                 with smbclient.open_file(temp, 'xb', **self.options) as remote:
                     owned = True
-                    expected = _fingerprint(local, copy_to=remote)
+                    expected = _fingerprint(
+                        local,
+                        copy_to=remote,
+                        phase='upload',
+                        progress=progress,
+                    )
+            progress('verify', 0)
             with smbclient.open_file(temp, 'rb', **self.options) as remote:
-                if _fingerprint(remote) != expected:
+                if (
+                    _fingerprint(remote, phase='verify', progress=progress)
+                    != expected
+                ):
                     raise OSError('Uploaded file could not be verified')
+            progress('publish', 0)
             try:
                 smbclient.rename(temp, target, **self.options)
                 owned = False
             except OSError as exc:
                 if exc.errno != errno.EEXIST:
                     raise
-                self._matches(source, target, relative)
+                self._matches(source, target, relative, progress)
             known.add(name)
             return True
         finally:

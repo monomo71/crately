@@ -87,7 +87,21 @@
             rate: formatBytes(copy.verified_bytes / copy.seconds),
           }) }}
         </p>
-        <p v-if="copy.current" class="break-all">{{ copy.current }}</p>
+        <p v-if="copy.status === 'running'">
+          {{ t('storage.copyElapsed', { seconds: Math.floor(copy.seconds || 0) }) }}
+        </p>
+        <ul v-if="copy.active?.length" class="space-y-2">
+          <li v-for="file in copy.active" :key="file.path" class="break-all">
+            <p>{{ file.path }}</p>
+            <p class="text-sm">
+              {{ t(`storage.copyPhase.${file.phase}`) }}
+              <span v-if="file.phase !== 'prepare' && file.phase !== 'publish'">
+                · {{ formatBytes(file.bytes) }} / {{ formatBytes(file.size) }}
+              </span>
+            </p>
+          </li>
+        </ul>
+        <p v-else-if="copy.status === 'running'">{{ t('storage.copyPreparing') }}</p>
         <ul v-if="copy.issues?.length" class="list-disc pl-5">
           <li v-for="issue in copy.issues" :key="issue.path">
             {{ t(issue.kind === 'conflicts' ? 'storage.copyConflict' : 'storage.copyIssue', issue) }}

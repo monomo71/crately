@@ -1,5 +1,9 @@
 # Crately changelog
 
+## 0.3.0-rc.7
+
+- Show live migration progress per file, including SMB upload, comparison and read-back bytes, and elapsed time.
+
 ## 0.3.0-rc.6
 
 - Measure SMB connection time and separate write and read-back speeds from Storage settings.

@@ -105,3 +105,26 @@ def test_speed_test_reads_back_disposable_file(share):
     assert result['read_bytes_per_second'] > 0
     assert result['write_bytes_per_second'] > 0
     assert list(folder.iterdir()) == []
+
+
+def test_publisher_reports_upload_readback_and_comparison(tmp_path, share):
+    source = tmp_path / 'stage'
+    source.write_bytes(b'1234')
+    events = []
+
+    def report(phase, size):
+        events.append((phase, size))
+
+    with storage.smb_publisher({}, '') as publisher:
+        publisher.publish(source, 'test.mp3', progress=report)
+        publisher.publish(source, 'test.mp3', progress=report)
+
+    assert events == [
+        ('upload', 0),
+        ('upload', 4),
+        ('verify', 0),
+        ('verify', 4),
+        ('publish', 0),
+        ('compare', 0),
+        ('compare', 4),
+    ]
