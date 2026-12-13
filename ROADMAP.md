@@ -46,6 +46,9 @@ See the [storage and import design](docs/crately/storage-design.md).
 
 ## 5. Video library improvements
 
+- [ ] Add **Set or replace music video** to the track menu in albums, playlists and the library. Use the existing **Replace audio** dialog as the UI reference. Let the user paste a direct YouTube or YouTube Music video link for an existing track, including after an album download or a failed automatic lookup.
+- [ ] Download the exact linked clip, attach it to the existing track and refresh the video indicator. Keep the existing clip until its replacement has been verified. Support both local and NAS storage without redownloading the audio.
+
 - [ ] Show actual video resolution and replace existing clips only after verifying a sharper download.
 - [x] Fix slow NAS media startup with Samba playback, confirmed on the local network and over 5G.
 - [ ] Revisit buffering or a lower-resolution start if clip playback stalls again.
