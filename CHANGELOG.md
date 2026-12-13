@@ -1,5 +1,13 @@
 # Crately changelog
 
+## 0.3.0 · 2026-12-13
+
+- Set an SMB share as the permanent destination for new music and videos using Storage settings.
+- Preview, verify and migrate the existing library while preserving track IDs, playlists and favorites. Switch playback before removing verified local audio and video originals.
+- Stream seekable audio and video through Samba in the web and Android players. Compare SMB read and write speeds from Settings.
+- Import tagged music from a NAS upload folder on demand or at a saved interval. Apply library naming, look up artwork and lyrics, optionally queue music videos, and remove verified source audio.
+- Use the exact clip from a direct YouTube video link when downloading music videos.
+
 ## 0.3.0-rc.14
 
 - Import audio from a separate NAS upload folder on demand or on a schedule. Apply the existing file naming settings, group tracks by album metadata, look for missing artwork and lyrics, and optionally queue music videos.

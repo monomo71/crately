@@ -23,16 +23,19 @@ Crately is a self-hosted music and music-video library for listening at home or 
 - [x] Test and save a proposed media location in Settings, using SMB or a folder already visible to Crately.
 - [x] Verify the saved SMB connection to a real NAS from Docker.
 - [x] Activate SMB storage for new downloads. Audio and video on the NAS were confirmed in the Dockge test.
-- [ ] Verify playback of NAS tracks on Android over 5G.
-- [ ] Move the existing Docker library to the NAS from Settings.
+- [x] Verify NAS playback on the web and on Android over 5G. The user also confirmed the faster Samba player with a new download.
+- [x] Move the existing Docker library to the NAS from Settings.
   - [x] Implement the read-only preview of managed local media and occupied NAS paths.
   - [x] Add a testable background copy pass with verification and conflict reporting. The Proxmox test on 13 December 2026 verified 367 of 367 files (4.1 GB), uploaded 3.7 GB, and reported no conflicts or errors at 51.9 MB/s effective throughput.
   - [x] Add an explicit verified playback switch that preserves existing track IDs and local originals.
   - [x] Test switched media in the web player and on Android over 5G (confirmed by the user).
   - [x] Add an administrator cleanup action for verified local audio and video originals.
-  - [ ] Confirm cleanup and NAS-only playback on Proxmox and show storage location per track.
+  - [x] Confirm cleanup and NAS-only playback on Proxmox.
 - [x] Add an SMB upload inbox with scheduled and manual scans, library naming, enrichment and verified source cleanup.
-- [ ] Verify NAS inbox imports on Proxmox, including a complete album and an interrupted upload.
+- [x] Confirm NAS inbox imports on Proxmox (reported by the user).
+- [ ] Show the storage location per track.
+- [ ] Exercise an interrupted upload on a real NAS.
+- [ ] Evaluate additional storage protocols and host-mounted folders as active destinations.
 
 See the [storage and import design](docs/crately/storage-design.md).
 
@@ -44,7 +47,8 @@ See the [storage and import design](docs/crately/storage-design.md).
 ## 5. Video library improvements
 
 - [ ] Show actual video resolution and replace existing clips only after verifying a sharper download.
-- [ ] After the feature work, investigate slow NAS video startup and clips that disappear until the page is refreshed. Measure playback from the migrated library and evaluate buffering, a video cache and a lower-resolution start.
+- [x] Fix slow NAS media startup with Samba playback, confirmed on the local network and over 5G.
+- [ ] Revisit buffering or a lower-resolution start if clip playback stalls again.
 
 ## 6. CD collection
 

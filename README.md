@@ -9,6 +9,8 @@ Crately is a self-hosted music and music-video library. Play your collection in 
 - Watch synchronized clips in a dedicated tab, fullscreen, floating or in a separate window. Tracks with a clip show a video icon.
 - Find a missing clip and choose a download limit of 480p, 720p, 1080p or Best available.
 - Set an HTTPS address for mobile pairing over a reverse proxy or private network.
+- Use an SMB share for new downloads, verify and migrate the existing library from Settings, and play directly from the NAS.
+- Import tagged albums and single tracks from a NAS upload folder on demand or on a schedule.
 
 ## Screenshots
 
