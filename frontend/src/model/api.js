@@ -1382,6 +1382,18 @@ function getStorageCandidate() {
   return API.get('/api/settings/storage')
 }
 
+function previewStorageMigration() {
+  return API.get('/api/settings/storage/migration-preview', { timeout: 0 })
+}
+
+function getStorageMigrationCopy() {
+  return API.get('/api/settings/storage/migration-copy')
+}
+
+function startStorageMigrationCopy() {
+  return API.post('/api/settings/storage/migration-copy')
+}
+
 function setStorageActive(active) {
   return API.post('/api/settings/storage/active', { active })
 }
@@ -1676,6 +1688,9 @@ export default {
   suggestDirs,
   getStorageCandidate,
   setStorageActive,
+  previewStorageMigration,
+  getStorageMigrationCopy,
+  startStorageMigrationCopy,
   testStorageCandidate,
   setSettings,
   testSlskd,

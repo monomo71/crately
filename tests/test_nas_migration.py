@@ -1,0 +1,105 @@
+from contextlib import contextmanager, nullcontext
+from types import SimpleNamespace
+
+from downtify.library import nas_migration
+from downtify.library.catalog import LibraryContext
+
+
+def test_preview_only_counts_managed_media_and_checks_occupied_paths(
+    tmp_path, monkeypatch
+):
+    folder = tmp_path / 'downloads' / 'Album'
+    folder.mkdir(parents=True)
+    for name in (
+        'Song.mp3',
+        'Song.mp4',
+        'Song.lrc',
+        'cover.jpg',
+        'private.txt',
+    ):
+        (folder / name).write_bytes(b'test')
+    external = tmp_path / 'external.mp3'
+    external.write_bytes(b'elsewhere')
+    monkeypatch.setattr(
+        nas_migration,
+        'list_library_path_pairs',
+        lambda _: [
+            ('Album/Song.mp3', str(folder / 'Song.mp3')),
+            ('ext/external.mp3', str(external)),
+        ],
+    )
+
+    @contextmanager
+    def connect(*_):
+        yield r'\\nas\music', {}
+
+    def scan(path, **_):
+        assert path == r'\\nas\music\Album'
+        return nullcontext([SimpleNamespace(name='SONG.MP3')])
+
+    monkeypatch.setattr(nas_migration, 'smb_connection', connect)
+    monkeypatch.setattr(nas_migration.smbclient, 'scandir', scan)
+    ctx = LibraryContext(folder.parent)
+    assert nas_migration.preview_migration(
+        ctx, {'Album/Song.mp3': 'Album/Song.mp4'}, {}, ''
+    ) == {
+        'audio': 1,
+        'video': 1,
+        'sidecars': 2,
+        'bytes': 16,
+        'occupied': 1,
+        'nas_audio': 0,
+    }
+    assert len(list(folder.iterdir())) == 5
+
+
+def test_copy_pass_preserves_originals_and_reports_destination_conflicts(
+    tmp_path, monkeypatch
+):
+    first = tmp_path / 'a.mp3'
+    second = tmp_path / 'b.mp3'
+    first.write_bytes(b'local one')
+    second.write_bytes(b'local two')
+    monkeypatch.setattr(
+        nas_migration,
+        'migration_files',
+        lambda *_: {
+            'a.mp3': (first, 'audio'),
+            'b.mp3': (second, 'audio'),
+        },
+    )
+    destination = {'b.mp3': b'different file'}
+
+    def publish(_candidate, _password, source, relative):
+        data = source.read_bytes()
+        if relative in destination and destination[relative] != data:
+            raise nas_migration.StorageConflict(relative)
+        destination[relative] = data
+
+    monkeypatch.setattr(nas_migration, 'publish_smb', publish)
+    real_thread = nas_migration.Thread
+    workers = []
+
+    def thread(**kwargs):
+        worker = real_thread(**kwargs)
+        workers.append(worker)
+        return worker
+
+    monkeypatch.setattr(nas_migration, 'Thread', thread)
+    move = nas_migration.MigrationCopy()
+    for _ in range(2):
+        assert move.start(LibraryContext(tmp_path), {}, {}, '')
+        workers[-1].join(timeout=2)
+        assert not workers[-1].is_alive()
+        assert move.progress() == {
+            'status': 'done',
+            'total': 2,
+            'verified': 1,
+            'conflicts': 1,
+            'failed': 0,
+            'issues': ({'path': 'b.mp3', 'kind': 'conflicts'},),
+        }
+
+    assert first.read_bytes() == destination['a.mp3']
+    assert second.read_bytes() == b'local two'
+    assert destination['b.mp3'] == b'different file'

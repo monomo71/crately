@@ -22,8 +22,12 @@ Crately is a self-hosted music and music-video library for listening at home or 
 
 - [x] Test and save a proposed media location in Settings, using SMB or a folder already visible to Crately.
 - [x] Verify the saved SMB connection to a real NAS from Docker.
-- [ ] Activate NAS-only permanent media storage for new downloads and serve it through the web and mobile players. Local integration passes automated checks. Full SMB and Dockge verification is pending.
-- [ ] Move an existing media library to the new location and verify playback, including Android over 5G.
+- [x] Activate SMB storage for new downloads. Audio and video on the NAS were confirmed in the Dockge test.
+- [ ] Verify playback of NAS tracks on Android over 5G.
+- [ ] Move the existing Docker library to the NAS from Settings.
+  - [x] Implement the read-only preview of managed local media and occupied NAS paths.
+  - [x] Add a testable background copy pass with verification and conflict reporting.
+  - [ ] Switch existing library references to verified NAS media, show the storage location per track, and remove verified originals.
 - [ ] Watch an upload folder, organize completed transfers, enrich tags and artwork, and report files needing review.
 
 See the [storage and import design](docs/crately/storage-design.md).
@@ -36,6 +40,7 @@ See the [storage and import design](docs/crately/storage-design.md).
 ## 5. Video library improvements
 
 - [ ] Show actual video resolution and replace existing clips only after verifying a sharper download.
+- [ ] After the feature work, investigate slow NAS video startup and clips that disappear until the page is refreshed. Measure playback from the migrated library and evaluate buffering, a video cache and a lower-resolution start.
 
 ## 6. CD collection
 

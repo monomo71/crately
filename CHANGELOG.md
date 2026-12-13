@@ -1,5 +1,11 @@
 # Crately changelog
 
+## 0.3.0-rc.4
+
+- Preview the managed local library from Storage settings and check which destination paths already exist on the active NAS.
+
+- Copy and verify local media in the background, with progress and a conflict report. The copy pass keeps originals and existing player links in place.
+
 ## 0.3.0-rc.3
 
 - Keep recently downloaded or played NAS audio and artwork in a bounded, short-lived memory cache.

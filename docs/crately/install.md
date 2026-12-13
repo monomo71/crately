@@ -14,6 +14,10 @@
 
 In **Settings → Downloads and files → Storage**, save your SMB location and select **Use saved NAS**. Crately tests the share before activating it. New media goes to the NAS after verification. A failed transfer keeps the staged audio on the server for a retry. **Use local storage** switches the destination for future downloads. Existing tracks remain available from their original location. Keep the `/data` mount because it contains the NAS catalog and credentials. Recent audio and artwork can be served from a short-lived RAM cache. Permanent media stays on the SMB share.
 
+### Test copying the existing library to a NAS
+
+With NAS storage active, open **Settings → Downloads and files → Storage → Move existing media**. Preview the move, then select **Copy and verify on the NAS**. You can reopen Settings to check progress. If a NAS path contains different bytes, Crately reports a conflict and leaves both files intact. After an interruption, running the copy again verifies identical files that are already present. This test release keeps existing playback pointing at the local files so you can verify the copy on the share first.
+
 ### Recover after changing the listening port
 
 Add `DOWNTIFY_PORT: "8000"` to the stack's existing `environment:` block and redeploy. Keep the port mapping pointing to container port 8000. For example, `192.168.178.51:18000:8000` means the Docker host listens on 18000 and forwards requests to Crately on 8000. The setting overrides an older port stored in the database directory. The image defaults to 8000 from version 0.1.2.

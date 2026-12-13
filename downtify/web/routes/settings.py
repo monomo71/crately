@@ -52,6 +52,7 @@ from downtify.library import library_only, storage_probe
 from downtify.library.external import (
     effective_external_library,
 )
+from downtify.library.nas_migration import MigrationCopy, preview_migration
 from downtify.library.paths_cache import (
     invalidate_library_paths_cache,
 )
@@ -614,6 +615,69 @@ async def set_storage_active(request: Request) -> dict[str, Any]:
 
     async with _storage_settings_lock:
         return await asyncio.to_thread(apply)
+
+
+@router.get('/api/settings/storage/migration-preview')
+def storage_migration_preview(request: Request) -> dict[str, Any]:
+    if not deps.request_is_admin(request):
+        raise HTTPException(status_code=403, detail='Admin required')
+    if state.settings_path is None or state.nas_catalog is None:
+        raise HTTPException(status_code=503, detail='Settings unavailable')
+    candidate = state.nas_catalog.active_destination()
+    if candidate is None:
+        raise HTTPException(status_code=409, detail='Activate the NAS first')
+    config = state.settings_path.with_name(storage_probe.CONFIG_NAME)
+    videos = state.music_videos.entries() if state.music_videos else {}
+    try:
+        return preview_migration(
+            app_state.library_context(),
+            videos,
+            candidate,
+            storage_probe.read_password(config, candidate),
+        )
+    except (OSError, ValueError):
+        logger.warning(
+            'Could not inspect local and SMB storage for the migration preview'
+        )
+        raise HTTPException(
+            status_code=503, detail='Storage preview unavailable'
+        ) from None
+
+
+_migration_copy = MigrationCopy()
+
+
+@router.get('/api/settings/storage/migration-copy')
+def storage_migration_status(request: Request) -> dict[str, Any]:
+    if not deps.request_is_admin(request):
+        raise HTTPException(status_code=403, detail='Admin required')
+    return _migration_copy.progress()
+
+
+@router.post('/api/settings/storage/migration-copy')
+async def start_storage_migration_copy(request: Request) -> dict[str, Any]:
+    if not deps.request_is_admin(request):
+        raise HTTPException(status_code=403, detail='Admin required')
+    if state.settings_path is None or state.nas_catalog is None:
+        raise HTTPException(status_code=503, detail='Settings unavailable')
+
+    def start() -> None:
+        candidate = state.nas_catalog.active_destination()
+        if candidate is None:
+            raise HTTPException(
+                status_code=409, detail='Activate the NAS first'
+            )
+        config = state.settings_path.with_name(storage_probe.CONFIG_NAME)
+        videos = state.music_videos.entries() if state.music_videos else {}
+        _migration_copy.start(
+            app_state.library_context(),
+            videos,
+            candidate,
+            storage_probe.read_password(config, candidate),
+        )
+
+    await asyncio.to_thread(start)
+    return _migration_copy.progress()
 
 
 @router.post('/api/deemix/test')

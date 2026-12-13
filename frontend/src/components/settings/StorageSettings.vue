@@ -48,15 +48,42 @@
         </p>
       </form>
     </SettingRow>
+    <SettingRow v-if="active" :label="t('storage.migrationTitle')" :description="t('storage.migrationHint')" stacked>
+      <UiButton type="button" :loading="previewBusy" :disabled="busy || previewBusy" @click="loadPreview">
+        {{ t('storage.migrationPreview') }}
+      </UiButton>
+      <p v-if="previewError" class="mt-2 text-danger" role="status">{{ t('storage.migrationFailed') }}</p>
+      <div v-if="preview" class="mt-3 space-y-1" role="status">
+        <p>{{ t('storage.migrationCounts', { ...preview, size: formatBytes(preview.bytes) }) }}</p>
+        <p>{{ t('storage.migrationNas', { count: preview.nas_audio }) }}</p>
+        <p v-if="preview.occupied">{{ t('storage.migrationOccupied', { count: preview.occupied }) }}</p>
+      </div>
+      <div v-if="preview?.audio || copy.status !== 'idle'" class="mt-3 space-y-2">
+        <p>{{ t('storage.copyHint') }}</p>
+        <UiButton type="button" :disabled="previewBusy || copyBusy || copy.status === 'running'" @click="startCopy">
+          {{ t('storage.copyStart') }}
+        </UiButton>
+        <p v-if="copyError" class="text-danger" role="status">{{ t('storage.copyError') }}</p>
+        <p v-if="copy.status !== 'idle'" role="status">
+          {{ t(copy.status === 'running' ? 'storage.copyRunning' : 'storage.copyFinished', copy) }}
+        </p>
+        <ul v-if="copy.issues?.length" class="list-disc pl-5">
+          <li v-for="issue in copy.issues" :key="issue.path">
+            {{ t(issue.kind === 'conflicts' ? 'storage.copyConflict' : 'storage.copyIssue', issue) }}
+          </li>
+        </ul>
+      </div>
+    </SettingRow>
   </SettingGroup>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import UiButton from '/src/components/ui/UiButton.vue'
 import UiInput from '/src/components/ui/UiInput.vue'
 import UiSelect from '/src/components/ui/UiSelect.vue'
 import { useI18n } from '/src/i18n'
+import { formatBytes } from '/src/lib/format'
 import API from '/src/model/api'
 import SettingGroup from './SettingGroup.vue'
 import SettingRow from './SettingRow.vue'
@@ -67,6 +94,14 @@ const form = reactive({
 })
 const loading = ref(true)
 const active = ref(false)
+const copy = ref({ status: 'idle' })
+const copyBusy = ref(false)
+const copyError = ref(false)
+let copyTimer
+let disposed = false
+const preview = ref(null)
+const previewBusy = ref(false)
+const previewError = ref(false)
 const hasPassword = ref(false)
 const busy = ref(false)
 const ok = ref(false)
@@ -87,6 +122,7 @@ onMounted(async () => {
     savedDestination.value = data.candidate
     hasPassword.value = data.has_password
     active.value = data.active
+    if (active.value) void refreshCopy()
   } catch {
     message.value = t('storage.failed')
   } finally {
@@ -117,7 +153,56 @@ async function check(save) {
     busy.value = false
   }
 }
+onBeforeUnmount(() => {
+  disposed = true
+  clearTimeout(copyTimer)
+})
+
+async function refreshCopy() {
+  try {
+    const { data } = await API.getStorageMigrationCopy()
+    copy.value = data
+    copyError.value = false
+  } catch {
+    copyError.value = true
+  }
+  if (!disposed && copy.value.status === 'running') {
+    copyTimer = setTimeout(refreshCopy, 1500)
+  }
+}
+
+async function startCopy() {
+  copyBusy.value = true
+  copyError.value = false
+  clearTimeout(copyTimer)
+  try {
+    const { data } = await API.startStorageMigrationCopy()
+    copy.value = data
+    if (data.status === 'running') void refreshCopy()
+  } catch {
+    copyError.value = true
+  } finally {
+    copyBusy.value = false
+  }
+}
+
+async function loadPreview() {
+  previewBusy.value = true
+  previewError.value = false
+  preview.value = null
+  try {
+    const { data } = await API.previewStorageMigration()
+    preview.value = data
+  } catch {
+    previewError.value = true
+  } finally {
+    previewBusy.value = false
+  }
+}
+
 async function setActive(value) {
+  preview.value = null
+  previewError.value = false
   busy.value = true
   message.value = ''
   try {
