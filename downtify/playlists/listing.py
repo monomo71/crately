@@ -3,7 +3,7 @@ track id, ``GET /api/v1/playlists``)."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
@@ -23,6 +23,7 @@ def list_library_playlists(
     extra_dirs: Optional[Sequence[Path]] = None,
     *,
     stale_ok: bool = False,
+    additional_paths: Collection[str] = (),
 ) -> list[dict[str, Any]]:
     """Every playlist from ``.m3u`` / UTF-8 ``.m3u8`` files under downloads,
     including playlist/album downloads and Playlist Monitor sweeps (see
@@ -42,7 +43,9 @@ def list_library_playlists(
         Path(download_dir),
         slskd_dir,
         extras,
-        lambda: _scan_library_playlists(Path(download_dir), slskd_dir, extras),
+        lambda: _scan_library_playlists(
+            Path(download_dir), slskd_dir, extras, additional_paths
+        ),
         stale_ok=stale_ok,
     )
 
@@ -69,11 +72,14 @@ def _scan_library_playlists(
     download_dir: Path,
     slskd_dir: Optional[Path],
     extra_dirs: tuple[Path, ...],
+    additional_paths: Collection[str] = (),
 ) -> list[dict[str, Any]]:
     base = Path(download_dir).resolve()
     if not base.exists():
         return []
     known = _known_library_files(download_dir, slskd_dir, extra_dirs)
+    if known is not None:
+        known.update(additional_paths)
     playlists: list[dict[str, Any]] = []
     for m3u_path in m3u.iter_m3u_files(base):
         manual = m3u.is_manual_m3u(m3u_path)

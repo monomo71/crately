@@ -18,6 +18,10 @@ In **Settings → Downloads and files → Storage**, save your SMB location and 
 
 With NAS storage active, open **Settings → Downloads and files → Storage → Move existing media**. Preview the move, then select **Copy and verify on the NAS**. You can reopen Settings to check progress. If a NAS path contains different bytes, Crately reports a conflict and leaves both files intact. After an interruption, running the copy again verifies identical files that are already present. Choose **Verify and switch playback to the NAS** to verify the whole set again and switch existing playback. Track IDs and links stay the same. Keep the local originals in place while you test the web and Android players.
 
+### Remove verified local media
+
+Once web and Android playback have been tested, choose **Remove verified local media** in **Settings → Downloads and files → Storage → Move existing media** and confirm. Crately rechecks the NAS bytes and keeps the original whenever verification fails. The cleanup removes switched audio and linked clips only. Playlist files, standalone artwork, lyrics sidecars and application data stay in place.
+
 ### Recover after changing the listening port
 
 Add `DOWNTIFY_PORT: "8000"` to the stack's existing `environment:` block and redeploy. Keep the port mapping pointing to container port 8000. For example, `192.168.178.51:18000:8000` means the Docker host listens on 18000 and forwards requests to Crately on 8000. The setting overrides an older port stored in the database directory. The image defaults to 8000 from version 0.1.2.

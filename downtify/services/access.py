@@ -520,7 +520,13 @@ def playlists_for_request(request: Optional[Request]) -> list[dict[str, Any]]:
 
     ctx = app_state.library_context()
     found = list_library_playlists(
-        ctx.download_dir, ctx.slskd_dir, ctx.extra_dirs, stale_ok=True
+        ctx.download_dir,
+        ctx.slskd_dir,
+        ctx.extra_dirs,
+        stale_ok=True,
+        additional_paths=ctx.nas_catalog.cleaned_paths()
+        if ctx.nas_catalog
+        else (),
     )
     from_catalog = state.settings.get('generate_m3u', True) is False
     if from_catalog or (ctx.nas_catalog and ctx.nas_catalog.destination()):

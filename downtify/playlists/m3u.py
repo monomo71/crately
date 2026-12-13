@@ -14,7 +14,7 @@ import os
 import re
 import uuid
 from pathlib import Path
-from typing import Iterable, Optional, Sequence
+from typing import Collection, Iterable, Optional, Sequence
 
 from loguru import logger
 
@@ -142,6 +142,7 @@ def build_m3u_content(
     m3u_dir: Optional[Path] = None,
     slskd_dir: Optional[Path] = None,
     extra_dirs: Optional[Sequence[Path]] = None,
+    remote_paths: Collection[str] = (),
 ) -> tuple[str, int]:
     """Render the body of a ``.m3u`` file.
 
@@ -173,6 +174,8 @@ def build_m3u_content(
         path = locate_library_file(
             filename, download_dir, slskd_dir, extra_dirs
         )
+        if path is None and filename in remote_paths:
+            path = download_dir.joinpath(filename)
         if path is None:
             logger.warning('Skipping missing track in M3U: {}', filename)
             continue

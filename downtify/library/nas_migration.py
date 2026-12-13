@@ -6,6 +6,7 @@ import errno
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Event, Lock, Thread
 from time import monotonic
 
@@ -16,12 +17,16 @@ from downtify.library.catalog import (
     list_library_path_pairs,
     resolve_library_video,
 )
+from downtify.library.metadata import library_entry_for_file
+from downtify.library.paths_cache import invalidate_library_paths_cache
 from downtify.library.storage_probe import smb_connection
 from downtify.library.storage_publish import (
     StorageConflict,
     media_relative_path,
     smb_publisher,
 )
+from downtify.tagging.cover_art import extract_cover_art
+from downtify.tagging.lyrics import read_track_lyrics
 
 _IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.webp'}
 _FOLDER_ART = {'cover', 'folder', 'front'}
@@ -124,6 +129,17 @@ def _occupied_paths(files, candidate, password) -> int:
     return occupied
 
 
+def _local_original(root: Path, relative: str) -> Path | None:
+    path = root / media_relative_path(relative)
+    if (
+        path.is_symlink()
+        or path.resolve() != path
+        or '.downtify-trash' in path.parts
+    ):
+        raise StorageConflict(relative)
+    return path if path.is_file() else None
+
+
 def _source_signature(path: Path):
     info = path.stat()
     return (
@@ -154,7 +170,9 @@ class MigrationCopy:
                 progress['seconds'] = round(monotonic() - self._started, 1)
             return progress
 
-    def start(self, ctx, videos, candidate, password, *, switch=False) -> bool:
+    def start(
+        self, ctx, videos, candidate, password, *, switch=False, cleanup=False
+    ) -> bool:
         with self._lock:
             if self._progress['status'] == 'running':
                 return False
@@ -162,6 +180,11 @@ class MigrationCopy:
             self._progress = {
                 'status': 'running',
                 **({'switched': 0} if switch else {}),
+                **(
+                    {'cleanup': True, 'removed': 0, 'removed_bytes': 0}
+                    if cleanup
+                    else {}
+                ),
                 'total': 0,
                 'verified': 0,
                 'verified_bytes': 0,
@@ -173,15 +196,18 @@ class MigrationCopy:
             }
             worker = Thread(
                 target=self._run,
-                args=(ctx, videos, candidate, password, switch),
+                args=(ctx, videos, candidate, password, switch, cleanup),
                 daemon=True,
                 name='crately-nas-migration',
             )
             worker.start()
         return True
 
-    def _run(self, ctx, videos, candidate, password, switch) -> None:
+    def _run(self, ctx, videos, candidate, password, switch, cleanup) -> None:
         try:
+            if cleanup:
+                self._cleanup(ctx, videos, candidate, password)
+                return
             tracks = []
             files = (
                 migration_files(ctx, videos, tracks=tracks)
@@ -218,6 +244,87 @@ class MigrationCopy:
                     monotonic() - self._started, 1
                 )
                 self._progress['status'] = 'done'
+
+    def _cleanup(self, ctx, videos, candidate, password):
+        catalog = ctx.nas_catalog
+        if catalog is None or catalog.destination() != candidate:
+            raise OSError('NAS is not available')
+        root = ctx.download_dir.resolve()
+        tracks = catalog.migrated_tracks()
+        switched = {key for key, _, _ in tracks}
+        with self._lock:
+            self._progress['total'] = len(tracks)
+        try:
+            with (
+                smb_publisher(
+                    candidate, password, samba_reads=True
+                ) as publisher,
+                TemporaryDirectory(prefix='crately-nas-cleanup-') as scratch,
+            ):
+                for key, audio, video in tracks:
+                    if key in ctx.hidden_files:
+                        continue
+                    try:
+                        self._cleanup_track(
+                            ctx, root, key, audio, publisher, Path(scratch)
+                        )
+                        self._cleanup_video(
+                            root, key, video, videos, switched, publisher
+                        )
+                    except StorageConflict:
+                        self._issue(key, 'conflicts')
+                    except OSError as exc:
+                        self._issue(key, 'failed')
+                        if exc.errno != errno.ENOENT:
+                            break
+        finally:
+            invalidate_library_paths_cache(drop_entries=True)
+
+    def _cleanup_video(self, root, key, video, videos, switched, publisher):
+        if not video or videos.get(key) != video:
+            return
+        if any(
+            linked == video and track not in switched
+            for track, linked in videos.items()
+        ):
+            return
+        if local_video := _local_original(root, video):
+            self._verify_and_remove(publisher, local_video, video)
+
+    def _cleanup_track(self, ctx, root, key, audio, publisher, scratch):
+        source = _local_original(root, audio)
+        if source is None or str(source) in ctx.hidden_resolved:
+            return
+        signature = _source_signature(source)
+        publisher.verify_existing(source, audio)
+        metadata = library_entry_for_file(key, source)
+        metadata['_nas_lyrics'] = read_track_lyrics(source)
+        cover, mime = extract_cover_art(source)
+        if cover:
+            cover_file = scratch / 'cover'
+            cover_file.write_bytes(cover)
+            cover_relative = (
+                Path(audio).parent / f'.{source.name}.cover'
+            ).as_posix()
+            publisher.publish(cover_file, cover_relative)
+            metadata['_nas_cover'] = [cover_relative, mime or 'image/jpeg']
+        if _source_signature(source) != signature:
+            raise StorageConflict(audio)
+        ctx.nas_catalog.save_migrated_metadata(key, metadata)
+        self._remove_original(source, signature)
+
+    def _verify_and_remove(self, publisher, source, relative):
+        signature = _source_signature(source)
+        publisher.verify_existing(source, relative)
+        self._remove_original(source, signature)
+
+    def _remove_original(self, source, signature):
+        if source.is_symlink() or _source_signature(source) != signature:
+            raise StorageConflict(source.name)
+        source.unlink()
+        with self._lock:
+            self._progress['removed'] += 1
+            self._progress['removed_bytes'] += signature[2]
 
     def _switch_verified(self, ctx, tracks, files, signatures, candidate):
         for name, (source, _) in files.items():

@@ -115,6 +115,14 @@ class SmbPublisher:
             if actual != _fingerprint(local):
                 raise StorageConflict(relative)
 
+    def verify_existing(
+        self, source: Path, relative: str, *, progress=_ignore_progress
+    ) -> None:
+        """Verify without modifying the NAS file, including when it is missing."""
+        path = media_relative_path(relative)
+        target = '\\'.join((self.root, *path.parts))
+        self._matches(source, target, relative, progress)
+
     def publish(
         self, source: Path, relative: str, *, progress=_ignore_progress
     ) -> bool:

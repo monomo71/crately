@@ -46,6 +46,34 @@ class NasCatalog:
                 )
             """)
 
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS nas_migrated_metadata (
+                    file TEXT PRIMARY KEY,
+                    metadata TEXT NOT NULL
+                )
+            """)
+
+    def save_migrated_metadata(self, key: str, entry: dict[str, Any]) -> None:
+        with self._connect() as db, db:
+            db.execute(
+                """INSERT INTO nas_migrated_metadata VALUES (?, ?)
+                   ON CONFLICT (file) DO UPDATE SET metadata = excluded.metadata""",
+                (key, json.dumps({**entry, 'file': key}, ensure_ascii=False)),
+            )
+
+    def migrated_tracks(self) -> list[tuple[str, str, str | None]]:
+        with self._connect() as db, db:
+            return db.execute(
+                'SELECT file, audio, video FROM nas_migrated ORDER BY file'
+            ).fetchall()
+
+    def cleaned_paths(self) -> set[str]:
+        with self._connect() as db, db:
+            return {
+                row[0]
+                for row in db.execute('SELECT file FROM nas_migrated_metadata')
+            }
+
     def switch_migrated(
         self, tracks: list[tuple[str, str, str | None]]
     ) -> None:
@@ -125,23 +153,27 @@ class NasCatalog:
         return key
 
     def entry(self, key: str) -> dict[str, Any] | None:
-        if not key.startswith(NAS_PREFIX):
-            return None
+        table = (
+            'nas_tracks'
+            if key.startswith(NAS_PREFIX)
+            else 'nas_migrated_metadata'
+        )
         with self._connect() as db:
             row = db.execute(
-                'SELECT metadata FROM nas_tracks WHERE file = ?', (key,)
+                f'SELECT metadata FROM {table} WHERE file = ?', (key,)
             ).fetchone()
         return json.loads(row[0]) if row else None
 
     def entries(self) -> list[dict[str, Any]]:
         with self._connect() as db:
             rows = db.execute(
-                'SELECT metadata FROM nas_tracks ORDER BY file'
+                """SELECT file, metadata FROM nas_tracks UNION ALL
+                   SELECT file, metadata FROM nas_migrated_metadata ORDER BY file"""
             ).fetchall()
         return [
             {
                 key: value
-                for key, value in json.loads(row[0]).items()
+                for key, value in json.loads(row[1]).items()
                 if not key.startswith('_nas_')
             }
             for row in rows
@@ -150,15 +182,17 @@ class NasCatalog:
     def tracks_with_video(self) -> list[str]:
         with self._connect() as db:
             rows = db.execute(
-                'SELECT file FROM nas_tracks WHERE video IS NOT NULL'
+                """SELECT file FROM nas_tracks WHERE video IS NOT NULL UNION
+                   SELECT file FROM nas_migrated WHERE video IS NOT NULL"""
             ).fetchall()
         return [row[0] for row in rows]
 
     def set_video(self, key: str, video_relative: str) -> bool:
         video = media_relative_path(video_relative).as_posix()
+        table = 'nas_tracks' if key.startswith(NAS_PREFIX) else 'nas_migrated'
         with self._connect() as db, db:
             result = db.execute(
-                'UPDATE nas_tracks SET video = ? WHERE file = ?', (video, key)
+                f'UPDATE {table} SET video = ? WHERE file = ?', (video, key)
             )
         return bool(result.rowcount)
 

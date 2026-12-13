@@ -76,6 +76,12 @@
         <p>{{ t('storage.migrationNas', { count: preview.nas_audio }) }}</p>
         <p v-if="preview.occupied">{{ t('storage.migrationOccupied', { count: preview.occupied }) }}</p>
       </div>
+      <div class="mt-4 space-y-2">
+        <p>{{ t('storage.cleanupHint') }}</p>
+        <UiButton type="button" :disabled="speedBusy || previewBusy || copyBusy || copy.status === 'running'" @click="cleanupLocal">
+          {{ t('storage.cleanupStart') }}
+        </UiButton>
+      </div>
       <div v-if="preview?.audio || copy.status !== 'idle'" class="mt-3 space-y-2">
         <p>{{ t('storage.copyHint') }}</p>
         <UiButton type="button" :disabled="speedBusy || previewBusy || copyBusy || copy.status === 'running'" @click="startCopy(false)">
@@ -90,9 +96,13 @@
         </p>
         <p v-if="copyError" class="text-danger" role="status">{{ t('storage.copyError') }}</p>
         <p v-if="copy.status !== 'idle'" role="status">
-          {{ t(copy.status === 'running' ? 'storage.copyRunning' : 'storage.copyFinished', copy) }}
+          {{ copy.cleanup
+            ? t(copy.status === 'running' ? 'storage.cleanupRunning' : 'storage.cleanupDone', {
+                ...copy, size: formatBytes(copy.removed_bytes)
+              })
+            : t(copy.status === 'running' ? 'storage.copyRunning' : 'storage.copyFinished', copy) }}
         </p>
-        <p v-if="copy.seconds > 0">
+        <p v-if="!copy.cleanup && copy.seconds > 0">
           {{ t('storage.copyThroughput', {
             verified: formatBytes(copy.verified_bytes),
             sent: formatBytes(copy.uploaded_bytes),
@@ -113,7 +123,7 @@
             </p>
           </li>
         </ul>
-        <p v-else-if="copy.status === 'running'">{{ t('storage.copyPreparing') }}</p>
+        <p v-else-if="copy.status === 'running' && !copy.cleanup">{{ t('storage.copyPreparing') }}</p>
         <ul v-if="copy.issues?.length" class="list-disc pl-5">
           <li v-for="issue in copy.issues" :key="issue.path">
             {{ t(issue.kind === 'conflicts' ? 'storage.copyConflict' : 'storage.copyIssue', issue) }}
@@ -132,10 +142,12 @@ import UiSelect from '/src/components/ui/UiSelect.vue'
 import { useI18n } from '/src/i18n'
 import { formatBytes } from '/src/lib/format'
 import API from '/src/model/api'
+import { useUi } from '/src/model/ui'
 import SettingGroup from './SettingGroup.vue'
 import SettingRow from './SettingRow.vue'
 
 const { t } = useI18n()
+const ui = useUi()
 const form = reactive({
   kind: 'folder', path: '', server: '', share: '', folder: '', username: '', password: '',
 })
@@ -221,12 +233,22 @@ async function refreshCopy() {
   }
 }
 
-async function startCopy(switchPlayback) {
+async function cleanupLocal() {
+  const confirm = await ui.confirm({
+    title: t('storage.cleanupStart'),
+    body: t('storage.cleanupConfirm'),
+    confirmLabel: t('storage.cleanupStart'),
+    danger: true,
+  })
+  if (confirm) await startCopy(false, true)
+}
+
+async function startCopy(switchPlayback, cleanup = false) {
   copyBusy.value = true
   copyError.value = false
   clearTimeout(copyTimer)
   try {
-    const { data } = await API.startStorageMigrationCopy(switchPlayback)
+    const { data } = await API.startStorageMigrationCopy(switchPlayback, cleanup)
     copy.value = data
     if (data.status === 'running') void refreshCopy()
   } catch {

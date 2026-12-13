@@ -12,10 +12,11 @@ import shutil
 import stat
 import subprocess
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -31,6 +32,7 @@ from downtify.core.mdns import (
 )
 from downtify.core.server_identity import ServerIdentity
 from downtify.discovery.discover import DiscoverStore
+from downtify.library import nas_migration
 from downtify.library.metadata import read_audio_metadata
 from downtify.library.sync import (
     TOMBSTONE_DAYS,
@@ -1328,3 +1330,74 @@ def test_migrated_track_keeps_urls_and_streams_from_nas(
     assert reads == [key, key, video.name]
     assert source.is_file()
     assert video.read_bytes() == b'local clip'
+
+
+@_needs_ffmpeg
+def test_cleanup_preserves_mobile_id_playlist_and_media(
+    client, app_dirs, monkeypatch
+):
+    downloads, _data = app_dirs
+    key = 'Portishead - Roads.mp3'
+    source = _make_mp3(downloads / key)
+    video = downloads / 'Roads-video.mp4'
+    video.write_bytes(b'local clip')
+    (downloads / 'Test List.m3u').write_text(
+        '#EXTM3U\n' + key + '\n', encoding='utf-8'
+    )
+    track_id = _library(client)['tracks'][0]['id']
+    catalog = app_state.state.nas_catalog
+    candidate = {'kind': 'smb', 'server': 'nas', 'share': 'Music'}
+    catalog.set_active(candidate)
+    catalog.switch_migrated([(key, key, video.name)])
+    remote = {key: source.read_bytes(), video.name: video.read_bytes()}
+
+    def verify(path, relative):
+        if path.read_bytes() != remote[relative]:
+            raise nas_migration.StorageConflict(relative)
+
+    def publish(path, relative):
+        remote[relative] = path.read_bytes()
+
+    monkeypatch.setattr(
+        nas_migration,
+        'smb_publisher',
+        lambda *_, **__: nullcontext(
+            SimpleNamespace(verify_existing=verify, publish=publish)
+        ),
+    )
+
+    @contextmanager
+    def open_media(_candidate, _password, path):
+        data = remote[path]
+        with BytesIO(data) as stream:
+            yield stream, len(data)
+
+    monkeypatch.setattr(smb_media, '_open_media', open_media)
+    job = nas_migration.MigrationCopy()
+    assert job.start(
+        app_state.library_context(),
+        {key: video.name},
+        candidate,
+        '',
+        cleanup=True,
+    )
+    deadline = time.monotonic() + 5
+    while (
+        job.progress()['status'] == 'running' and time.monotonic() < deadline
+    ):
+        time.sleep(0.01)
+    assert job.progress()['removed'] == 2
+    assert job.progress()['failed'] == 0
+    assert not source.exists()
+    assert not video.exists()
+    assert _library(client)['tracks'][0]['id'] == track_id
+    playlists = client.get('/api/v1/playlists').json()
+    assert any(track_id in playlist['track_ids'] for playlist in playlists)
+    assert (
+        client.get(f'/api/v1/tracks/{track_id}/stream').content == remote[key]
+    )
+    assert client.get(f'/api/v1/tracks/{track_id}/cover').status_code == 200
+    assert (
+        client.get('/api/music-video/file', params={'file': key}).content
+        == remote[video.name]
+    )

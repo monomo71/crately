@@ -395,7 +395,12 @@ def _attach_m3u_playlists_to_entries(
 
     by_file: dict[str, set[str]] = {}
     for playlist in list_library_playlists(
-        ctx.download_dir, ctx.slskd_dir, ctx.extra_dirs
+        ctx.download_dir,
+        ctx.slskd_dir,
+        ctx.extra_dirs,
+        additional_paths=ctx.nas_catalog.cleaned_paths()
+        if ctx.nas_catalog
+        else (),
     ):
         name = str(playlist.get('name') or '')
         if not name:
@@ -618,17 +623,19 @@ def list_library_entries(
             entries = [
                 library_entry_for_file(stored, full) for stored, full in pairs
             ]
+        if ctx.nas_catalog is not None:
+            local_keys = {row['file'] for row in entries}
+            remote = [
+                row
+                for row in ctx.nas_catalog.entries()
+                if row['file'] not in local_keys
+            ]
+            entries.extend(remote)
+            pairs.extend((row['file'], Path(row['file'])) for row in remote)
         if ctx.playlist_catalog is not None and entries:
             _attach_playlists_to_entries(entries, pairs, ctx.playlist_catalog)
         if entries:
             _attach_m3u_playlists_to_entries(entries, ctx)
-        if ctx.nas_catalog is not None:
-            local_keys = {row['file'] for row in entries}
-            entries.extend(
-                row
-                for row in ctx.nas_catalog.entries()
-                if row['file'] not in local_keys
-            )
         if not fold_extra:
             return entries
         entries = (

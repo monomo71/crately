@@ -1,3 +1,4 @@
+import errno
 from contextlib import contextmanager, nullcontext
 from types import SimpleNamespace
 
@@ -169,3 +170,31 @@ def test_switch_only_commits_if_every_copy_is_verified(tmp_path, monkeypatch):
         == source.name
     )
     assert source.read_bytes() == b'local audio'
+
+
+def test_cleanup_keeps_original_when_nas_copy_is_missing(
+    tmp_path, monkeypatch
+):
+    source = tmp_path / 'Song.mp3'
+    source.write_bytes(b'local audio')
+    catalog = NasCatalog(tmp_path / 'nas.db')
+    candidate = {'kind': 'smb'}
+    catalog.set_active(candidate)
+    catalog.switch_migrated([(source.name, source.name, None)])
+
+    def verify(*_):
+        raise FileNotFoundError(errno.ENOENT, 'NAS file is missing')
+
+    monkeypatch.setattr(
+        nas_migration,
+        'smb_publisher',
+        lambda *_, **__: nullcontext(SimpleNamespace(verify_existing=verify)),
+    )
+    job = nas_migration.MigrationCopy()
+    job._progress.update(total=0, failed=0, issues=())
+    job._cleanup(
+        LibraryContext(tmp_path, nas_catalog=catalog), {}, candidate, ''
+    )
+    assert job.progress()['failed'] == 1
+    assert source.read_bytes() == b'local audio'
+    assert catalog.entry(source.name) is None

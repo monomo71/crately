@@ -1394,8 +1394,8 @@ function getStorageMigrationCopy() {
   return API.get('/api/settings/storage/migration-copy')
 }
 
-function startStorageMigrationCopy(switchPlayback = false) {
-  return API.post('/api/settings/storage/migration-copy', null, { params: { switch: switchPlayback } })
+function startStorageMigrationCopy(switchPlayback = false, cleanup = false) {
+  return API.post('/api/settings/storage/migration-copy', null, { params: { switch: switchPlayback, cleanup } })
 }
 
 function setStorageActive(active) {

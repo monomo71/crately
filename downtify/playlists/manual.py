@@ -100,6 +100,9 @@ def _write(ctx: LibraryContext, files: list[str], path: Path) -> Path:
         m3u_dir=path.parent,
         slskd_dir=ctx.slskd_dir,
         extra_dirs=tuple(ctx.extra_dirs or ()),
+        remote_paths=ctx.nas_catalog.cleaned_paths()
+        if ctx.nas_catalog
+        else (),
     )
     lines = content.splitlines()
     if lines[:1] == ['#EXTM3U'] and m3u.MANUAL_M3U_MARKER not in lines[:4]:
@@ -311,6 +314,7 @@ def edit_manual_playlist(
     ]
     removed = len(current) - len(files)
     seen = set(files)
+    remote_paths = ctx.nas_catalog.cleaned_paths() if ctx.nas_catalog else ()
     added = 0
     already: list[str] = []
     for raw in add or []:
@@ -325,7 +329,10 @@ def edit_manual_playlist(
             raise ManualPlaylistError(
                 f'Playlists can hold at most {MAX_TRACKS_PER_EDIT} tracks'
             )
-        if resolve_library_file(stored, ctx) is None:
+        if (
+            resolve_library_file(stored, ctx) is None
+            and stored not in remote_paths
+        ):
             raise ManualPlaylistError(f'Track not in the library: {stored}')
         files.append(stored)
         seen.add(stored)
