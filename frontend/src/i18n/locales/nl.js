@@ -23,6 +23,7 @@ export default {
     copyStart: 'Kopiëren en controleren op de NAS',
     copyError: 'De kopieertaak kon niet worden opgehaald of gestart.',
     copyRunning: 'Bezig met kopiëren. {verified} van {total} bestanden gecontroleerd.',
+    copyThroughput: '{verified} gecontroleerd, {sent} geüpload, gemiddeld {rate}/s verwerkt.',
     copyFinished: 'Kopieertaak afgerond. {verified} van {total} bestanden gecontroleerd, {conflicts} conflicten en {failed} fouten.',
     copyConflict: 'Ander bestand op de NAS: {path}',
     copyIssue: 'Kopiëren mislukt: {path}',

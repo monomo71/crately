@@ -1,5 +1,10 @@
 # Crately changelog
 
+## 0.3.0-rc.5
+
+- Reuse the SMB connection and destination directory listings while migrating media. Verify existing copies without uploading them again.
+- Show transferred bytes and effective copy speed in Storage settings.
+
 ## 0.3.0-rc.4
 
 - Preview the managed local library from Storage settings and check which destination paths already exist on the active NAS.

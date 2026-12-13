@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import errno
 import hashlib
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
@@ -43,34 +43,77 @@ def media_relative_path(relative: str) -> PurePosixPath:
 def publish_smb(candidate: dict, password: str, source: Path, relative: str):
     """Copy, verify and publish a file. The caller retains the staging file."""
 
-    rel = media_relative_path(relative)
+    with smb_publisher(candidate, password, list_existing=False) as publisher:
+        publisher.publish(source, relative)
 
+
+@contextmanager
+def smb_publisher(candidate, password, *, list_existing=True):
     with smb_connection(candidate, password) as (root, cache):
-        folder = '\\'.join((root, *rel.parts[:-1]))
+        yield SmbPublisher(root, cache, list_existing=list_existing)
+
+
+class SmbPublisher:
+    def __init__(self, root, cache, *, list_existing):
+        self.root = root
+        self.list_existing = list_existing
+        self.options = {'connection_cache': cache}
+        self.folders: dict[str, set[str]] = {}
+
+    def _list(self, folder):
+        if folder not in self.folders:
+            smbclient.makedirs(folder, exist_ok=True, **self.options)
+            self.folders[folder] = set()
+            if self.list_existing:
+                with smbclient.scandir(folder, **self.options) as entries:
+                    self.folders[folder].update(
+                        entry.name.casefold() for entry in entries
+                    )
+        return self.folders[folder]
+
+    def _matches(self, source, target, relative):
+        with smbclient.open_file(target, 'rb', **self.options) as existing:
+            with source.open('rb') as local:
+                if _fingerprint(existing) != _fingerprint(local):
+                    raise StorageConflict(relative)
+
+    def publish(self, source: Path, relative: str) -> bool:
+        """Return whether a file was uploaded. Existing identical files are read once."""
+
+        rel = media_relative_path(relative)
+        folder = '\\'.join((self.root, *rel.parts[:-1]))
         target = folder + '\\' + rel.name
-        kwargs = {'connection_cache': cache}
-        smbclient.makedirs(folder, exist_ok=True, **kwargs)
+        known = self._list(folder)
+        name = rel.name.casefold()
+        if name in known:
+            try:
+                self._matches(source, target, relative)
+                return False
+            except OSError as exc:
+                if exc.errno != errno.ENOENT:
+                    raise
+                known.discard(name)
+
         temp = folder + '\\.crately-upload-' + uuid4().hex
         owned = False
         try:
             with source.open('rb') as local:
-                with smbclient.open_file(temp, 'xb', **kwargs) as remote:
+                with smbclient.open_file(temp, 'xb', **self.options) as remote:
                     owned = True
                     expected = _fingerprint(local, copy_to=remote)
-            with smbclient.open_file(temp, 'rb', **kwargs) as remote:
+            with smbclient.open_file(temp, 'rb', **self.options) as remote:
                 if _fingerprint(remote) != expected:
                     raise OSError('Uploaded file could not be verified')
             try:
-                # The SMB rename operation refuses to replace an existing file.
-                smbclient.rename(temp, target, **kwargs)
+                smbclient.rename(temp, target, **self.options)
                 owned = False
             except OSError as exc:
                 if exc.errno != errno.EEXIST:
                     raise
-                with smbclient.open_file(target, 'rb', **kwargs) as remote:
-                    if _fingerprint(remote) != expected:
-                        raise StorageConflict(relative) from exc
+                self._matches(source, target, relative)
+            known.add(name)
+            return True
         finally:
             if owned:
                 with suppress(OSError):
-                    smbclient.remove(temp, **kwargs)
+                    smbclient.remove(temp, **self.options)

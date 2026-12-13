@@ -22,6 +22,7 @@ export default {
   copyStart: 'Copy and verify on the NAS',
   copyError: 'Could not retrieve or start the copy.',
   copyRunning: 'Copying. {verified} of {total} files verified.',
+  copyThroughput: 'Verified {verified}, uploaded {sent}, average processing speed {rate}/s.',
   copyFinished: 'Copy finished. {verified} of {total} files verified, {conflicts} conflicts and {failed} errors.',
   copyConflict: 'Different file already on the NAS: {path}',
   copyIssue: 'Copy failed: {path}',

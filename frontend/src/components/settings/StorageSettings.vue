@@ -67,6 +67,14 @@
         <p v-if="copy.status !== 'idle'" role="status">
           {{ t(copy.status === 'running' ? 'storage.copyRunning' : 'storage.copyFinished', copy) }}
         </p>
+        <p v-if="copy.seconds > 0">
+          {{ t('storage.copyThroughput', {
+            verified: formatBytes(copy.verified_bytes),
+            sent: formatBytes(copy.uploaded_bytes),
+            rate: formatBytes(copy.verified_bytes / copy.seconds),
+          }) }}
+        </p>
+        <p v-if="copy.current" class="break-all">{{ copy.current }}</p>
         <ul v-if="copy.issues?.length" class="list-disc pl-5">
           <li v-for="issue in copy.issues" :key="issue.path">
             {{ t(issue.kind === 'conflicts' ? 'storage.copyConflict' : 'storage.copyIssue', issue) }}

@@ -1,6 +1,7 @@
 """A NAS upload may be retried without overwriting existing media."""
 
 from contextlib import contextmanager
+from os import scandir as local_scandir
 from unittest.mock import Mock
 
 import pytest
@@ -35,6 +36,7 @@ def share(tmp_path, monkeypatch):
     client.makedirs.side_effect = lambda path, **_: local(path).mkdir(
         parents=True, exist_ok=True
     )
+    client.scandir.side_effect = lambda path, **_: local_scandir(local(path))
     client.open_file.side_effect = lambda path, mode, **_: local(path).open(
         mode
     )
@@ -72,3 +74,25 @@ def test_publish_does_not_expose_a_failed_transfer(tmp_path, share):
         storage.publish_smb({}, '', source, 'file.bin')
     assert list(folder.iterdir()) == []
     assert source.read_bytes() == b'original'
+
+
+def test_batch_uses_one_connection_and_does_not_reupload_identical_files(
+    tmp_path, share, monkeypatch
+):
+    folder, client = share
+    source = tmp_path / 'staging'
+    source.write_bytes(b'original')
+    connection = Mock(wraps=storage.smb_connection)
+    monkeypatch.setattr(storage, 'smb_connection', connection)
+
+    with storage.smb_publisher({}, '') as publisher:
+        assert publisher.publish(source, 'Album/a.mp3') is True
+        assert publisher.publish(source, 'Album/b.mp3') is True
+        assert publisher.publish(source, 'Album/a.mp3') is False
+
+    connection.assert_called_once()
+    client.scandir.assert_called_once()
+    assert [call.args[1] for call in client.open_file.call_args_list].count(
+        'xb'
+    ) == 2
+    assert (folder / 'Album' / 'a.mp3').read_bytes() == b'original'

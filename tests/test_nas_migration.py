@@ -70,13 +70,20 @@ def test_copy_pass_preserves_originals_and_reports_destination_conflicts(
     )
     destination = {'b.mp3': b'different file'}
 
-    def publish(_candidate, _password, source, relative):
+    def publish(source, relative):
         data = source.read_bytes()
         if relative in destination and destination[relative] != data:
             raise nas_migration.StorageConflict(relative)
+        uploaded = relative not in destination
         destination[relative] = data
+        return uploaded
 
-    monkeypatch.setattr(nas_migration, 'publish_smb', publish)
+    monkeypatch.setattr(
+        nas_migration,
+        'smb_publisher',
+        lambda *_: nullcontext(SimpleNamespace(publish=publish)),
+    )
+    monkeypatch.setattr(nas_migration, 'monotonic', lambda: 0)
     real_thread = nas_migration.Thread
     workers = []
 
@@ -87,7 +94,7 @@ def test_copy_pass_preserves_originals_and_reports_destination_conflicts(
 
     monkeypatch.setattr(nas_migration, 'Thread', thread)
     move = nas_migration.MigrationCopy()
-    for _ in range(2):
+    for uploaded_bytes in (9, 0):
         assert move.start(LibraryContext(tmp_path), {}, {}, '')
         workers[-1].join(timeout=2)
         assert not workers[-1].is_alive()
@@ -95,6 +102,9 @@ def test_copy_pass_preserves_originals_and_reports_destination_conflicts(
             'status': 'done',
             'total': 2,
             'verified': 1,
+            'verified_bytes': 9,
+            'uploaded_bytes': uploaded_bytes,
+            'seconds': 0,
             'conflicts': 1,
             'failed': 0,
             'issues': ({'path': 'b.mp3', 'kind': 'conflicts'},),

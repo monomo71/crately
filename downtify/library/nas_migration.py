@@ -6,6 +6,7 @@ import errno
 from collections import Counter
 from pathlib import Path
 from threading import Lock, Thread
+from time import monotonic
 
 import smbclient
 
@@ -18,7 +19,7 @@ from downtify.library.storage_probe import smb_connection
 from downtify.library.storage_publish import (
     StorageConflict,
     media_relative_path,
-    publish_smb,
+    smb_publisher,
 )
 
 _IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.webp'}
@@ -130,6 +131,9 @@ class MigrationCopy:
                 'status': 'running',
                 'total': 0,
                 'verified': 0,
+                'verified_bytes': 0,
+                'uploaded_bytes': 0,
+                'seconds': 0,
                 'conflicts': 0,
                 'failed': 0,
                 'issues': (),
@@ -148,24 +152,41 @@ class MigrationCopy:
             files = migration_files(ctx, videos)
             with self._lock:
                 self._progress['total'] = len(files)
-            for relative, (source, _) in files.items():
-                try:
-                    publish_smb(candidate, password, source, relative)
-                except StorageConflict:
-                    self._issue(relative, 'conflicts')
-                except Exception:
-                    self._issue(relative, 'failed')
-                    # Stop after a transfer error. Retrying verifies completed files
-                    # and avoids thousands of timeouts when the NAS is offline.
-                    break
-                else:
-                    with self._lock:
-                        self._progress['verified'] += 1
+            if files:
+                self._copy_files(files, candidate, password)
         except Exception:
             self._issue('', 'failed')
         finally:
             with self._lock:
                 self._progress['status'] = 'done'
+
+    def _copy_files(self, files, candidate, password):
+        start = monotonic()
+        with smb_publisher(candidate, password) as publisher:
+            for relative, (source, _) in files.items():
+                with self._lock:
+                    self._progress['current'] = relative
+                try:
+                    size = source.stat().st_size
+                    uploaded = publisher.publish(source, relative)
+                except StorageConflict:
+                    self._issue(relative, 'conflicts')
+                except Exception:
+                    self._issue(relative, 'failed')
+                    break
+                else:
+                    with self._lock:
+                        self._progress['verified'] += 1
+                        self._progress['verified_bytes'] += size
+                        if uploaded:
+                            self._progress['uploaded_bytes'] += size
+                finally:
+                    with self._lock:
+                        self._progress['seconds'] = round(
+                            monotonic() - start, 1
+                        )
+        with self._lock:
+            self._progress.pop('current', None)
 
     def _issue(self, relative: str, kind: str) -> None:
         with self._lock:
