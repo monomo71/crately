@@ -1,5 +1,9 @@
 # Crately changelog
 
+## 0.3.0-rc.13
+
+- Use Samba for seekable NAS audio, video and artwork playback in Docker. Fall back to the Python SMB reader if the native reader cannot open a file.
+
 ## 0.3.0-rc.12
 
 - Remove verified local audio and video originals from Storage settings after NAS playback is confirmed. Recheck each NAS copy and preserve library IDs, covers and lyrics before removing local media.

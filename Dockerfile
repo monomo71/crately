@@ -60,6 +60,7 @@ WORKDIR /downtify
 RUN apk update && apk upgrade --no-cache && \
     apk add --no-cache \
     samba-client \
+    libsmbclient \
     shadow \
     su-exec \
     tini \
@@ -87,7 +88,7 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 # Application files
 COPY --chmod=755 main.py entrypoint.sh healthcheck.sh ./
 COPY downtify ./downtify
-RUN python -c "from downtify.cli import run"
+RUN python -c "from downtify.cli import run; from downtify.player.samba_media import samba_library; assert samba_library() is not None"
 
 COPY --from=frontend-builder /frontend/dist ./frontend/dist
 

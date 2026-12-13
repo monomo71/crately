@@ -5,7 +5,7 @@ from __future__ import annotations
 import errno
 import re
 from collections import OrderedDict
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from io import BytesIO
 from os import SEEK_END
 from threading import BoundedSemaphore, Lock
@@ -19,6 +19,7 @@ from starlette.types import Receive, Scope, Send
 
 from downtify.library.storage_probe import smb_connection
 from downtify.library.storage_publish import media_relative_path
+from downtify.player.samba_media import SambaFile, open_samba_media
 
 _FIRST_CHUNK_SIZE = 128 * 1024
 _CHUNK_SIZE = 1024 * 1024
@@ -75,6 +76,16 @@ nas_playback_cache = NasPlaybackCache()
 @contextmanager
 def _open_media(candidate, password, relative):
     rel = media_relative_path(relative)
+    with ExitStack() as stack:
+        try:
+            native = stack.enter_context(
+                open_samba_media(candidate, password, rel)
+            )
+        except OSError:
+            pass
+        else:
+            yield native
+            return
     with smb_connection(candidate, password) as (root, cache):
         target = '\\'.join((root, *rel.parts))
         with smbclient.open_file(
@@ -129,6 +140,7 @@ class SmbMediaResponse(Response):
     ) -> None:
         cached = nas_playback_cache.get(self._key)
         if cached is not None:
+            self.headers['X-Crately-NAS-Reader'] = 'cache'
             await self._serve(
                 BytesIO(cached), len(cached), scope, receive, send, cached=True
             )
@@ -143,6 +155,9 @@ class SmbMediaResponse(Response):
             await Response(status_code=code)(scope, receive, send)
             return
 
+        self.headers['X-Crately-NAS-Reader'] = (
+            'samba' if isinstance(media, SambaFile) else 'python'
+        )
         try:
             if (
                 self.media_type.startswith('image/')
