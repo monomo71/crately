@@ -15,6 +15,9 @@ import smbclient
 from downtify.library.storage_probe import smb_connection
 
 _CHUNK_SIZE = 1024 * 1024
+# Sequential verification can read ahead. smbprotocol sizes each request
+# within the server's negotiated maximum and the available SMB credits.
+_READ_BUFFER_SIZE = 4 * _CHUNK_SIZE
 
 
 def _ignore_progress(_phase: str, _bytes: int) -> None:
@@ -34,6 +37,12 @@ def _fingerprint(stream, copy_to=None, *, phase='', progress=_ignore_progress):
         if phase:
             progress(phase, len(data))
     return digest.digest()
+
+
+def _open_verify_reader(path, options):
+    return smbclient.open_file(
+        path, 'rb', buffering=_READ_BUFFER_SIZE, **options
+    )
 
 
 def media_relative_path(relative: str) -> PurePosixPath:
@@ -81,7 +90,7 @@ class SmbPublisher:
 
     def _matches(self, source, target, relative, progress):
         progress('compare', 0)
-        with smbclient.open_file(target, 'rb', **self.options) as existing:
+        with _open_verify_reader(target, self.options) as existing:
             with source.open('rb') as local:
                 if _fingerprint(
                     existing, phase='compare', progress=progress
@@ -121,7 +130,7 @@ class SmbPublisher:
                         progress=progress,
                     )
             progress('verify', 0)
-            with smbclient.open_file(temp, 'rb', **self.options) as remote:
+            with _open_verify_reader(temp, self.options) as remote:
                 if (
                     _fingerprint(remote, phase='verify', progress=progress)
                     != expected
@@ -165,7 +174,7 @@ def measure_smb(candidate: dict, password: str) -> dict:
                     remote.write(chunk)
             write_seconds = monotonic() - start
             start = monotonic()
-            with smbclient.open_file(path, 'rb', **options) as remote:
+            with _open_verify_reader(path, options) as remote:
                 actual = _fingerprint(remote)
             read_seconds = monotonic() - start
             if actual != expected.digest():

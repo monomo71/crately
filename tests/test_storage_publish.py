@@ -99,10 +99,11 @@ def test_batch_uses_one_connection_and_does_not_reupload_identical_files(
 
 
 def test_speed_test_reads_back_disposable_file(share):
-    folder, _ = share
+    folder, client = share
     result = storage.measure_smb({}, '')
     assert result['bytes'] == 16 * 1024 * 1024
     assert result['read_bytes_per_second'] > 0
+    assert client.open_file.call_args.kwargs['buffering'] == 4 * 1024 * 1024
     assert result['write_bytes_per_second'] > 0
     assert list(folder.iterdir()) == []
 

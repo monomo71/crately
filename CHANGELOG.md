@@ -1,5 +1,9 @@
 # Crately changelog
 
+## 0.3.0-rc.8
+
+- Read ahead in a larger SMB buffer during migration verification and the SMB speed test. Keep full checksum verification.
+
 ## 0.3.0-rc.7
 
 - Show live migration progress per file, including SMB upload, comparison and read-back bytes, and elapsed time.
