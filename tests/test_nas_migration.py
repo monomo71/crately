@@ -83,7 +83,7 @@ def test_copy_pass_preserves_originals_and_reports_destination_conflicts(
     monkeypatch.setattr(
         nas_migration,
         'smb_publisher',
-        lambda *_: nullcontext(SimpleNamespace(publish=publish)),
+        lambda *_, **__: nullcontext(SimpleNamespace(publish=publish)),
     )
     monkeypatch.setattr(nas_migration, 'monotonic', lambda: 0)
     real_thread = nas_migration.Thread

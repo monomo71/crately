@@ -1,6 +1,7 @@
 """A NAS upload may be retried without overwriting existing media."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from io import BytesIO
 from os import scandir as local_scandir
 from pathlib import Path
 from unittest.mock import Mock
@@ -171,3 +172,47 @@ def test_samba_benchmark_uses_private_credentials_and_validates_bytes(
         > 0
     )
     assert not directories[0].exists()
+
+
+@pytest.mark.parametrize('bad_digest', [False, True])
+def test_migration_verifies_samba_stream_before_rename(
+    tmp_path, share, monkeypatch, bad_digest
+):
+    folder, client = share
+    source = tmp_path / 'stage'
+    source.write_bytes(b'local audio')
+    monkeypatch.setattr(
+        storage.shutil, 'which', lambda _: '/usr/bin/smbclient'
+    )
+
+    def popen(arguments, **_):
+        assert arguments[arguments.index('-D') + 1] == 'Album'
+        assert arguments[-1].startswith('get ".crately-upload-')
+        assert arguments[-1].endswith('" -')
+        process = Mock()
+        process.stdout = BytesIO(
+            b'corrupted' if bad_digest else b'local audio'
+        )
+        process.wait.return_value = 0
+        process.poll.return_value = 0
+        return nullcontext(process)
+
+    monkeypatch.setattr(storage.subprocess, 'Popen', popen)
+    candidate = {
+        'server': 'nas',
+        'share': 'Music',
+        'folder': '',
+        'username': 'listener',
+    }
+    with storage.smb_publisher(
+        candidate, 'test-password', samba_reads=True
+    ) as publisher:
+        if bad_digest:
+            with pytest.raises(OSError, match='verified'):
+                publisher.publish(source, 'Album/Song.mp3')
+        else:
+            assert publisher.publish(source, 'Album/Song.mp3')
+
+    assert (folder / 'Album' / 'Song.mp3').exists() is not bad_digest
+    assert [call.args[1] for call in client.open_file.call_args_list] == ['xb']
+    assert not list((folder / 'Album').glob('.crately-upload-*'))

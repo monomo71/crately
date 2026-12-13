@@ -68,15 +68,21 @@ def publish_smb(candidate: dict, password: str, source: Path, relative: str):
 
 
 @contextmanager
-def smb_publisher(candidate, password, *, list_existing=True):
+def smb_publisher(
+    candidate, password, *, list_existing=True, samba_reads=False
+):
     with smb_connection(candidate, password) as (root, cache):
-        yield SmbPublisher(root, cache, list_existing=list_existing)
+        with _samba_client(candidate, password, enabled=samba_reads) as samba:
+            yield SmbPublisher(
+                root, cache, list_existing=list_existing, samba=samba
+            )
 
 
 class SmbPublisher:
-    def __init__(self, root, cache, *, list_existing):
+    def __init__(self, root, cache, *, list_existing, samba=None):
         self.root = root
         self.list_existing = list_existing
+        self.samba = samba
         self.options = {'connection_cache': cache}
         self.folders: dict[str, set[str]] = {}
 
@@ -91,14 +97,23 @@ class SmbPublisher:
                     )
         return self.folders[folder]
 
+    def _verify_digest(self, target, phase, progress):
+        progress(phase, 0)
+        if self.samba is not None:
+            relative = target[len(self.root) + 1 :].replace('\\', '/')
+            if (
+                digest := self.samba.digest(relative, phase, progress)
+            ) is not None:
+                return digest
+            progress(phase, 0)
+        with _open_verify_reader(target, self.options) as remote:
+            return _fingerprint(remote, phase=phase, progress=progress)
+
     def _matches(self, source, target, relative, progress):
-        progress('compare', 0)
-        with _open_verify_reader(target, self.options) as existing:
-            with source.open('rb') as local:
-                if _fingerprint(
-                    existing, phase='compare', progress=progress
-                ) != _fingerprint(local):
-                    raise StorageConflict(relative)
+        actual = self._verify_digest(target, 'compare', progress)
+        with source.open('rb') as local:
+            if actual != _fingerprint(local):
+                raise StorageConflict(relative)
 
     def publish(
         self, source: Path, relative: str, *, progress=_ignore_progress
@@ -132,13 +147,8 @@ class SmbPublisher:
                         phase='upload',
                         progress=progress,
                     )
-            progress('verify', 0)
-            with _open_verify_reader(temp, self.options) as remote:
-                if (
-                    _fingerprint(remote, phase='verify', progress=progress)
-                    != expected
-                ):
-                    raise OSError('Uploaded file could not be verified')
+            if self._verify_digest(temp, 'verify', progress) != expected:
+                raise OSError('Uploaded file could not be verified')
             progress('publish', 0)
             try:
                 smbclient.rename(temp, target, **self.options)
@@ -155,15 +165,18 @@ class SmbPublisher:
                     smbclient.remove(temp, **self.options)
 
 
-def _measure_samba_read(candidate, password, filename, expected, size):
-    executable = shutil.which('smbclient')
+@contextmanager
+def _samba_client(candidate, password, *, enabled=True):
+    executable = shutil.which('smbclient') if enabled else None
     if executable is None:
-        return None
+        yield None
+        return
     username = candidate['username']
     domain, separator, account = username.partition('\\')
     if any(char in username + password for char in '\r\n\0'):
-        return None
-    with TemporaryDirectory(prefix='crately-smb-test-') as scratch:
+        yield None
+        return
+    with TemporaryDirectory(prefix='crately-smb-read-') as scratch:
         directory = Path(scratch)
         auth = directory / 'credentials'
         auth.touch(mode=0o600)
@@ -174,7 +187,14 @@ def _measure_samba_read(candidate, password, filename, expected, size):
         if separator:
             lines.append(f'domain = {domain}')
         auth.write_text('\n'.join(lines) + '\n', encoding='utf-8')
-        arguments = [
+        yield SambaReader(executable, candidate, directory, auth)
+
+
+class SambaReader:
+    def __init__(self, executable, candidate, directory, auth):
+        self.directory = directory
+        self.folder = candidate['folder']
+        self.arguments = [
             executable,
             f'//{candidate["server"]}/{candidate["share"]}',
             '-A',
@@ -186,15 +206,54 @@ def _measure_samba_read(candidate, password, filename, expected, size):
             '-t',
             '15',
         ]
-        if folder := candidate['folder']:
-            arguments.extend(['-D', folder.replace('/', '\\')])
-        # filename is generated for the probe. Keep share and folder out of the
-        # smbclient command interpreter, passing both as separate arguments.
-        arguments.extend(['-c', f'get {filename} sample'])
+
+    def command(self, relative, output):
+        path = media_relative_path(relative)
+        # smbclient parses -c itself. Use the Python reader for names that
+        # could be interpreted as anything other than a single quoted token.
+        if any(char in path.name for char in '";\r\n\t'):
+            return None
+        arguments = self.arguments.copy()
+        folder = '\\'.join(
+            filter(None, [self.folder.replace('/', '\\'), *path.parts[:-1]])
+        )
+        if folder:
+            arguments.extend(['-D', folder])
+        arguments.extend(['-c', f'get "{path.name}" {output}'])
+        return arguments
+
+    def digest(self, relative, phase, progress):
+        arguments = self.command(relative, '-')
+        if arguments is None:
+            return None
+        try:
+            with subprocess.Popen(
+                arguments,
+                cwd=self.directory,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            ) as process:
+                try:
+                    digest = _fingerprint(
+                        process.stdout, phase=phase, progress=progress
+                    )
+                    return digest if process.wait(timeout=15) == 0 else None
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+
+def _measure_samba_read(candidate, password, filename, expected, size):
+    with _samba_client(candidate, password) as samba:
+        if samba is None:
+            return None
         start = monotonic()
         result = subprocess.run(
-            arguments,
-            cwd=directory,
+            samba.command(filename, 'sample'),
+            cwd=samba.directory,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -202,7 +261,7 @@ def _measure_samba_read(candidate, password, filename, expected, size):
             check=False,
         )
         seconds = monotonic() - start
-        sample = directory / 'sample'
+        sample = samba.directory / 'sample'
         if (
             result.returncode
             or not sample.is_file()

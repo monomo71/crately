@@ -193,7 +193,9 @@ class MigrationCopy:
 
     def _copy_batch(self, items, candidate, password, stop):
         try:
-            with smb_publisher(candidate, password) as publisher:
+            with smb_publisher(
+                candidate, password, samba_reads=True
+            ) as publisher:
                 for relative, (source, _) in items:
                     if stop.is_set():
                         return
@@ -208,7 +210,7 @@ class MigrationCopy:
         def progress(phase, bytes_processed):
             with self._lock:
                 item = self._active[relative]
-                if item['phase'] != phase:
+                if item['phase'] != phase or bytes_processed == 0:
                     item.update(phase=phase, bytes=0)
                 item['bytes'] += bytes_processed
 

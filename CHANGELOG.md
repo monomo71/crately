@@ -1,5 +1,9 @@
 # Crately changelog
 
+## 0.3.0-rc.10
+
+- Read NAS files back through Samba when verifying migration copies. Stream the full checksum and use the Python reader if Samba cannot read the file.
+
 ## 0.3.0-rc.9
 
 - Compare Python SMB and Samba read speeds against the same verified test file from inside the Docker container.
