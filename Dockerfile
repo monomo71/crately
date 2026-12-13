@@ -59,10 +59,12 @@ WORKDIR /downtify
 # user management, privilege dropping, init process, and timezone data.
 RUN apk update && apk upgrade --no-cache && \
     apk add --no-cache \
+    samba-client \
     shadow \
     su-exec \
     tini \
-    tzdata
+    tzdata && \
+    smbclient --version
 
 # Add Deno and its glibc runtime to the Alpine image.
 COPY --from=deno-bin /bin/deno /usr/local/bin/deno

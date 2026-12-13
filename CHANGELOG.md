@@ -1,5 +1,9 @@
 # Crately changelog
 
+## 0.3.0-rc.9
+
+- Compare Python SMB and Samba read speeds against the same verified test file from inside the Docker container.
+
 ## 0.3.0-rc.8
 
 - Read ahead in a larger SMB buffer during migration verification and the SMB speed test. Keep full checksum verification.

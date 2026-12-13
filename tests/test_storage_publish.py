@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from os import scandir as local_scandir
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -98,7 +99,8 @@ def test_batch_uses_one_connection_and_does_not_reupload_identical_files(
     assert (folder / 'Album' / 'a.mp3').read_bytes() == b'original'
 
 
-def test_speed_test_reads_back_disposable_file(share):
+def test_speed_test_reads_back_disposable_file(share, monkeypatch):
+    monkeypatch.setattr(storage.shutil, 'which', lambda _: None)
     folder, client = share
     result = storage.measure_smb({}, '')
     assert result['bytes'] == 16 * 1024 * 1024
@@ -129,3 +131,43 @@ def test_publisher_reports_upload_readback_and_comparison(tmp_path, share):
         ('compare', 0),
         ('compare', 4),
     ]
+
+
+def test_samba_benchmark_uses_private_credentials_and_validates_bytes(
+    monkeypatch,
+):
+    sample = b'test data'
+    monkeypatch.setattr(
+        storage.shutil, 'which', lambda _: '/usr/bin/smbclient'
+    )
+    directories = []
+
+    def run(arguments, *, cwd, **_):
+        directories.append(cwd)
+        assert arguments[1] == '//nas/Music'
+        assert arguments[arguments.index('-D') + 1] == r'Folder\Album'
+        assert 'test-password' not in ' '.join(arguments)
+        auth = Path(arguments[arguments.index('-A') + 1])
+        assert auth.stat().st_mode & 0o777 == 0o600
+        assert 'password = test-password' in auth.read_text(encoding='utf-8')
+        (cwd / 'sample').write_bytes(sample)
+        return Mock(returncode=0)
+
+    monkeypatch.setattr(storage.subprocess, 'run', run)
+    config = {
+        'server': 'nas',
+        'share': 'Music',
+        'folder': 'Folder/Album',
+        'username': 'listener',
+    }
+    assert (
+        storage._measure_samba_read(
+            config,
+            'test-password',
+            '.crately-speed-test-demo',
+            storage.hashlib.sha256(sample).digest(),
+            len(sample),
+        )
+        > 0
+    )
+    assert not directories[0].exists()

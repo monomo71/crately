@@ -60,6 +60,11 @@
           read: formatBytes(speed.read_bytes_per_second),
         }) }}
       </p>
+      <p v-if="speed" class="mt-1" role="status">
+        {{ speed.samba_read_bytes_per_second
+          ? t('storage.speedSamba', { read: formatBytes(speed.samba_read_bytes_per_second) })
+          : t('storage.speedSambaUnavailable') }}
+      </p>
     </SettingRow>
     <SettingRow v-if="active" :label="t('storage.migrationTitle')" :description="t('storage.migrationHint')" stacked>
       <UiButton type="button" :loading="previewBusy" :disabled="busy || previewBusy" @click="loadPreview">

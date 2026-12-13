@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import shutil
+import subprocess
 from contextlib import contextmanager, suppress
 from os import urandom
 from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
 from time import monotonic
 from uuid import uuid4
 
@@ -152,6 +155,66 @@ class SmbPublisher:
                     smbclient.remove(temp, **self.options)
 
 
+def _measure_samba_read(candidate, password, filename, expected, size):
+    executable = shutil.which('smbclient')
+    if executable is None:
+        return None
+    username = candidate['username']
+    domain, separator, account = username.partition('\\')
+    if any(char in username + password for char in '\r\n\0'):
+        return None
+    with TemporaryDirectory(prefix='crately-smb-test-') as scratch:
+        directory = Path(scratch)
+        auth = directory / 'credentials'
+        auth.touch(mode=0o600)
+        lines = [
+            f'username = {account if separator else username}',
+            f'password = {password}',
+        ]
+        if separator:
+            lines.append(f'domain = {domain}')
+        auth.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        arguments = [
+            executable,
+            f'//{candidate["server"]}/{candidate["share"]}',
+            '-A',
+            str(auth),
+            '-E',
+            '-d',
+            '0',
+            '--option=client min protocol=SMB2',
+            '-t',
+            '15',
+        ]
+        if folder := candidate['folder']:
+            arguments.extend(['-D', folder.replace('/', '\\')])
+        # filename is generated for the probe. Keep share and folder out of the
+        # smbclient command interpreter, passing both as separate arguments.
+        arguments.extend(['-c', f'get {filename} sample'])
+        start = monotonic()
+        result = subprocess.run(
+            arguments,
+            cwd=directory,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=90,
+            check=False,
+        )
+        seconds = monotonic() - start
+        sample = directory / 'sample'
+        if (
+            result.returncode
+            or not sample.is_file()
+            or sample.stat().st_size != size
+        ):
+            return None
+        with sample.open('rb') as retrieved:
+            if _fingerprint(retrieved) != expected:
+                return None
+        return round(size / max(seconds, 0.001))
+
+
 def measure_smb(candidate: dict, password: str) -> dict:
     """Measure separate write and read-back rates using a disposable 16 MiB file."""
 
@@ -163,7 +226,8 @@ def measure_smb(candidate: dict, password: str) -> dict:
     start = monotonic()
     with smb_connection(candidate, password) as (root, cache):
         connection_seconds = monotonic() - start
-        path = root + '\\.crately-speed-test-' + uuid4().hex
+        filename = '.crately-speed-test-' + uuid4().hex
+        path = root + '\\' + filename
         options = {'connection_cache': cache}
         created = False
         try:
@@ -179,12 +243,23 @@ def measure_smb(candidate: dict, password: str) -> dict:
             read_seconds = monotonic() - start
             if actual != expected.digest():
                 raise OSError('SMB speed test verification failed')
+            try:
+                samba_rate = _measure_samba_read(
+                    candidate,
+                    password,
+                    filename,
+                    expected.digest(),
+                    len(chunk) * repeats,
+                )
+            except (OSError, subprocess.SubprocessError):
+                samba_rate = None
         finally:
             if created:
                 smbclient.remove(path, **options)
     return {
         'bytes': len(chunk) * repeats,
         'connect_ms': round(connection_seconds * 1000),
+        'samba_read_bytes_per_second': samba_rate,
         'write_bytes_per_second': round(
             len(chunk) * repeats / max(write_seconds, 0.001)
         ),

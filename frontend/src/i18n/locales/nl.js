@@ -22,6 +22,8 @@ export default {
     speedTitle: 'SMB-snelheid testen',
     speedHint: 'Schrijf en lees een tijdelijk bestand van 16 MiB vanaf deze Crately-server. Test wanneer de verhuizing stilstaat.',
     speedResult: 'Verbinding {connect} ms · schrijven {write}/s · lezen {read}/s',
+    speedSamba: 'Lezen via Samba vanuit deze container · {read}/s',
+    speedSambaUnavailable: 'De vergelijkende leestest via Samba kon niet worden afgerond.',
     speedFailed: 'De SMB-snelheidstest kon niet worden afgerond.',
     copyElapsed: 'Verstreken: {seconds} s',
     copyPreparing: 'Bestanden voorbereiden of SMB-verbinding openen…',

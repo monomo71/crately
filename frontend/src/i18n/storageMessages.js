@@ -21,6 +21,8 @@ export default {
   speedTitle: 'Test SMB speed',
   speedHint: 'Write and read back a temporary 16 MiB file from this Crately server. Run this with the migration idle.',
   speedResult: 'Connection {connect} ms · write {write}/s · read {read}/s',
+  speedSamba: 'Samba read from this container · {read}/s',
+  speedSambaUnavailable: 'The Samba comparison could not be completed.',
   speedFailed: 'The SMB speed test could not be completed.',
   copyElapsed: 'Elapsed: {seconds} s',
   copyPreparing: 'Preparing files or opening the SMB connection…',
